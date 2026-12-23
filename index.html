@@ -4,14 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0f172a">
+  <meta name="description" content="GYANBANDHU is a friendly AI tutor for learning, explanations, and problem solving.">
+  <meta name="robots" content="index,follow">
+  <meta property="og:title" content="GYANBANDHU — Your Voice. Our Wisdom.">
+  <meta property="og:description" content="A friendly AI tutor for learning, explanations, and problem solving.">
   <title>GYANBANDHU — Your Voice. Our Wisdom.</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
-  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  <link rel="stylesheet" href="./static/app.css">
+  <script src="./static/app.js" defer></script>
 </head>
 <body>
   <div class="shell">
     <nav class="primary-nav" aria-label="Main navigation">
-      <a class="brand" href="/" aria-label="GYANBANDHU home"><span>✦</span> GYANBANDHU</a>
+      <a class="brand" href="./" aria-label="GYANBANDHU home"><span>✦</span> GYANBANDHU</a>
       <p class="tagline">YOUR VOICE. OUR WISDOM.</p>
       <button class="nav-link active" id="tutorNav" type="button">⌂ <span>Tutor</span></button>
       <button class="nav-link" id="settingsNav" type="button">⚙ <span>Settings</span></button>
@@ -31,7 +35,7 @@
         <input id="conversationSearch" type="search" placeholder="Search conversations" autocomplete="off">
       </label>
       <div id="conversationList" class="conversation-list"></div>
-      <p class="rail-note">Your history stays on this server.</p>
+      <p class="rail-note">Your history stays on this device.</p>
     </aside>
 
     <main class="main-panel">
@@ -41,22 +45,15 @@
           <h2 id="pageTitle">AI Tutor</h2>
         </div>
         <button class="profile-chip" id="openSettings" type="button" title="Configure your AI connection">
-          <span class="status-dot"></span><span id="keyStatus">Checking AI setup…</span>
+          <span class="status-dot"></span><span id="keyStatus">Add your AI key</span>
         </button>
       </header>
 
       <section id="tutorView" class="tutor-view" aria-label="AI tutor chat">
-        <div id="messages" class="messages" role="log" aria-live="polite">
-          <div class="welcome-card">
-            <div class="welcome-spark">✦</div>
-            <p class="eyebrow">A LITTLE CURIOSITY GOES A LONG WAY</p>
-            <h3>What would you like to learn today?</h3>
-            <p>Ask a question, explore an idea, or work through a problem together.</p>
-          </div>
-        </div>
+        <div id="messages" class="messages" role="log" aria-live="polite"></div>
         <form id="chatForm" class="composer">
           <label class="visually-hidden" for="promptInput">Your question</label>
-          <textarea id="promptInput" rows="1" maxlength="4000" placeholder="Ask a follow-up question…" required></textarea>
+          <textarea id="promptInput" rows="1" maxlength="4000" placeholder="Ask a question…" required></textarea>
           <div class="composer-bottom">
             <div class="composer-controls">
               <label class="visually-hidden" for="subjectInput">Subject</label>
@@ -85,10 +82,10 @@
         <div class="settings-card">
           <p class="eyebrow">PERSONALIZE YOUR TUTOR</p>
           <h3>AI connection</h3>
-          <p class="settings-copy">For privacy, each visitor must use their own OpenRouter key. Your key stays in this browser tab and is sent to the app only with your chat requests; it is never saved to the server or conversation history. Your provider may charge your account for use.</p>
+          <p class="settings-copy">Use your own OpenRouter key. It stays in this browser tab and is sent directly to OpenRouter—not to this website or GitHub. It is cleared when the tab reloads or closes. Your provider may charge your account for use.</p>
           <form id="settingsForm">
             <label for="apiKeyInput">OpenRouter API key</label>
-            <input id="apiKeyInput" type="password" autocomplete="new-password" placeholder="Paste a fresh API key">
+            <input id="apiKeyInput" type="password" autocomplete="off" placeholder="Paste your API key">
             <label for="modelInput">Model ID</label>
             <input id="modelInput" type="text" maxlength="128" value="openai/gpt-4o-mini" required>
             <div class="settings-actions">

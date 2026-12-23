@@ -3,5 +3,3 @@ PySide6-Essentials>=6.7,<7
 sympy>=1.13,<2
 Markdown>=3.6,<4
 Pygments>=2.18,<3
-Flask>=3.1,<4
-waitress>=3.0,<4

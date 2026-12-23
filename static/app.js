@@ -1,3 +1,7 @@
+const API_URL = "https://openrouter.ai/api/v1/chat/completions";
+const CONVERSATIONS_KEY = "gyanbandhu.conversations.v1";
+const MODEL_KEY = "gyanbandhu.model.v1";
+
 const conversationList = document.querySelector("#conversationList");
 const conversationSearch = document.querySelector("#conversationSearch");
 const messages = document.querySelector("#messages");
@@ -16,28 +20,44 @@ const tutorNav = document.querySelector("#tutorNav");
 const settingsNav = document.querySelector("#settingsNav");
 const connectionStatus = document.querySelector("#connectionStatus");
 const keyStatus = document.querySelector("#keyStatus");
+const railNote = document.querySelector(".rail-note");
 
 let activeConversation = null;
 let conversations = [];
 let apiKey = "";
 let activeModel = "openai/gpt-4o-mini";
+let storageAvailable = true;
 
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...options.headers },
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(result.error || `Request failed (${response.status}).`);
+function loadConversations() {
+  const stored = localStorage.getItem(CONVERSATIONS_KEY);
+  if (!stored) return [];
+  const parsed = JSON.parse(stored);
+  if (!Array.isArray(parsed) || parsed.some((item) =>
+    !item || typeof item.id !== "string" || typeof item.title !== "string" ||
+    typeof item.updated !== "string" || !Array.isArray(item.messages)
+  )) {
+    throw new Error("Saved chat history has an invalid format.");
   }
-  return result;
+  return parsed;
+}
+
+function saveConversations() {
+  if (!storageAvailable) return false;
+  try {
+    localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(conversations));
+    return true;
+  } catch (error) {
+    storageAvailable = false;
+    railNote.textContent = `Browser storage unavailable; new history won't be saved. ${error.message}`;
+    return false;
+  }
 }
 
 function setConnection(configured) {
-  const label = configured ? "AI ready" : "Add your AI key";
-  keyStatus.textContent = label;
-  connectionStatus.textContent = configured ? "Your AI key is ready in this tab" : "Add your OpenRouter key in Settings";
+  keyStatus.textContent = configured ? "AI ready" : "Add your AI key";
+  connectionStatus.textContent = configured
+    ? "Your key is ready in this tab"
+    : "Add your OpenRouter key in Settings";
   document.querySelectorAll(".status-dot").forEach((dot) => {
     dot.classList.toggle("ready", configured);
     dot.classList.toggle("error", !configured);
@@ -92,9 +112,9 @@ function renderConversations() {
   });
 }
 
-function appendMessage(role, content, safeHtml = null) {
+function appendMessage(role, content, isError = false) {
   const row = document.createElement("article");
-  row.className = `message-row ${role}`;
+  row.className = `message-row ${role}${isError ? " message-error" : ""}`;
   const bubble = document.createElement("div");
   bubble.className = "message-bubble";
   if (role !== "user") {
@@ -105,8 +125,7 @@ function appendMessage(role, content, safeHtml = null) {
   }
   const body = document.createElement("div");
   body.className = "message-content";
-  if (safeHtml !== null) body.innerHTML = safeHtml;
-  else body.textContent = content;
+  body.textContent = content;
   bubble.append(body);
   row.append(bubble);
   messages.append(row);
@@ -114,73 +133,163 @@ function appendMessage(role, content, safeHtml = null) {
   return row;
 }
 
-function resetMessages() {
+function renderWelcome() {
+  const card = document.createElement("div");
+  card.className = "welcome-card";
+  const spark = document.createElement("div");
+  spark.className = "welcome-spark";
+  spark.textContent = "✦";
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "eyebrow";
+  eyebrow.textContent = "A LITTLE CURIOSITY GOES A LONG WAY";
+  const heading = document.createElement("h3");
+  heading.textContent = "What would you like to learn today?";
+  const note = document.createElement("p");
+  note.textContent = "Ask a question, explore an idea, or work through a problem together.";
+  card.append(spark, eyebrow, heading, note);
+  messages.replaceChildren(card);
+}
+
+function renderMessages(conversation) {
   messages.replaceChildren();
-}
-
-async function refreshConversations() {
-  const result = await api("/api/conversations");
-  conversations = result.conversations;
-  renderConversations();
-}
-
-async function openConversation(conversationId) {
-  activeConversation = conversationId;
-  const result = await api(`/api/conversations/${encodeURIComponent(conversationId)}/messages`);
-  resetMessages();
-  if (!result.messages.length) {
+  if (!conversation.messages.length) {
     renderWelcome();
-  } else {
-    result.messages.forEach((message) => {
-      appendMessage(message.role, message.content, message.html ?? null);
-    });
+    return;
   }
+  conversation.messages.forEach((message) => appendMessage(message.role, message.content));
+}
+
+function openConversation(conversationId) {
+  activeConversation = conversationId;
+  const conversation = conversations.find((item) => item.id === conversationId);
+  if (!conversation) {
+    connectionStatus.textContent = "That conversation is not available in this browser.";
+    return;
+  }
+  renderMessages(conversation);
   renderConversations();
   showView("tutor");
 }
 
-function renderWelcome() {
-  const card = document.createElement("div");
-  card.className = "welcome-card";
-  card.innerHTML = '<div class="welcome-spark">✦</div><p class="eyebrow">A LITTLE CURIOSITY GOES A LONG WAY</p><h3>What would you like to learn today?</h3><p>Ask a question, explore an idea, or work through a problem together.</p>';
-  messages.append(card);
+function createConversation() {
+  const now = new Date().toISOString();
+  const conversation = {
+    id: crypto.randomUUID(),
+    title: "New conversation",
+    created: now,
+    updated: now,
+    messages: [],
+  };
+  conversations.unshift(conversation);
+  activeConversation = conversation.id;
+  saveConversations();
+  renderMessages(conversation);
+  renderConversations();
+  showView("tutor");
+  promptInput.focus();
 }
 
-async function createConversation() {
-  const result = await api("/api/conversations", { method: "POST", body: "{}" });
-  await refreshConversations();
-  await openConversation(result.conversation_id);
-  promptInput.focus();
+function currentConversation() {
+  return conversations.find((item) => item.id === activeConversation);
+}
+
+function systemPrompt() {
+  const depthGuidance = {
+    Auto: "Choose an appropriate concise or detailed answer based on the question.",
+    Quick: "Answer directly and concisely, with only the context needed for correctness.",
+    Standard: "Give a balanced explanation with enough context to be useful.",
+    Detailed: "Give a thorough, clearly organized explanation when useful.",
+  };
+  return [
+    "You are GYANBANDHU, a helpful, accurate learning companion.",
+    "Be clear and relevant. Never invent facts or claim exact syllabus alignment without evidence.",
+    "Do not reveal hidden chain-of-thought. Give useful conclusions and verifiable steps.",
+    `Selected subject: ${subjectInput.value}. Infer the subject when Auto Detect is selected.`,
+    `Answer depth: ${depthInput.value}. ${depthGuidance[depthInput.value] || depthGuidance.Standard}`,
+  ].join("\n");
+}
+
+async function requestAnswer(conversation) {
+  const messagesForModel = [
+    { role: "system", content: systemPrompt() },
+    ...conversation.messages.slice(-24).map(({ role, content }) => ({ role, content })),
+  ];
+  const response = await fetch(API_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      "HTTP-Referer": window.location.origin,
+      "X-Title": "GYANBANDHU",
+    },
+    body: JSON.stringify({
+      model: activeModel,
+      messages: messagesForModel,
+      temperature: 0.7,
+      max_tokens: 1200,
+    }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("OpenRouter rejected this API key or model access.");
+    }
+    if (response.status === 429) {
+      throw new Error("OpenRouter rate limit or account quota reached.");
+    }
+    const detail = typeof payload.error?.message === "string" ? payload.error.message : "";
+    throw new Error(detail || `OpenRouter request failed (HTTP ${response.status}).`);
+  }
+  let answer = payload.choices?.[0]?.message?.content;
+  if (Array.isArray(answer)) {
+    answer = answer.filter((part) => typeof part?.text === "string").map((part) => part.text).join("");
+  }
+  if (typeof answer !== "string" || !answer.trim()) {
+    throw new Error("OpenRouter returned an empty or invalid response.");
+  }
+  return answer;
+}
+
+function persistModel() {
+  try {
+    localStorage.setItem(MODEL_KEY, activeModel);
+  } catch (error) {
+    settingsMessage.textContent = `Model choice could not be saved in this browser. ${error.message}`;
+  }
 }
 
 chatForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const prompt = promptInput.value.trim();
-  if (!prompt || !activeConversation || sendButton.disabled) return;
+  const conversation = currentConversation();
+  if (!prompt || !conversation || sendButton.disabled) return;
+  if (!apiKey) {
+    showView("settings");
+    settingsMessage.classList.add("error");
+    settingsMessage.textContent = "Add your own OpenRouter API key before sending a question.";
+    apiKeyInput.focus();
+    return;
+  }
 
   promptInput.value = "";
-  appendMessage("user", prompt);
+  conversation.messages.push({ role: "user", content: prompt });
+  if (conversation.title === "New conversation") conversation.title = prompt.slice(0, 55);
+  conversation.updated = new Date().toISOString();
+  saveConversations();
+  renderMessages(conversation);
   const pending = appendMessage("assistant", "Thinking…");
   pending.classList.add("thinking");
   sendButton.disabled = true;
   try {
-    const result = await api("/api/chat", {
-      method: "POST",
-      body: JSON.stringify({
-        conversation_id: activeConversation,
-        prompt,
-        subject: subjectInput.value,
-        depth: depthInput.value,
-        api_key: apiKey,
-        model: activeModel,
-      }),
-    });
-    pending.remove();
-    appendMessage("assistant", result.answer, result.html);
-    await refreshConversations();
+    const answer = await requestAnswer(conversation);
+    conversation.messages.push({ role: "assistant", content: answer });
+    conversation.updated = new Date().toISOString();
+    saveConversations();
+    renderMessages(conversation);
+    renderConversations();
   } catch (error) {
     pending.remove();
-    appendMessage("assistant", `I couldn't complete that request. ${error.message}`);
+    appendMessage("assistant", `I couldn't complete that request. ${error.message}`, true);
   } finally {
     sendButton.disabled = false;
     promptInput.focus();
@@ -195,16 +304,12 @@ promptInput.addEventListener("keydown", (event) => {
 });
 
 conversationSearch.addEventListener("input", renderConversations);
-document.querySelector("#newConversation").addEventListener("click", () => {
-  createConversation().catch((error) => {
-    connectionStatus.textContent = error.message;
-  });
-});
+document.querySelector("#newConversation").addEventListener("click", createConversation);
 tutorNav.addEventListener("click", () => showView("tutor"));
 settingsNav.addEventListener("click", () => showView("settings"));
 document.querySelector("#openSettings").addEventListener("click", () => showView("settings"));
 
-settingsForm.addEventListener("submit", async (event) => {
+settingsForm.addEventListener("submit", (event) => {
   event.preventDefault();
   settingsMessage.classList.remove("error");
   const nextKey = apiKeyInput.value.trim();
@@ -222,11 +327,12 @@ settingsForm.addEventListener("submit", async (event) => {
   if (nextKey) apiKey = nextKey;
   activeModel = nextModel;
   apiKeyInput.value = "";
+  persistModel();
   setConnection(Boolean(apiKey));
-  settingsMessage.textContent = "Saved in this browser tab only; refresh or close the tab to clear the key.";
+  settingsMessage.textContent = "Your key is held in this tab only and sent directly to OpenRouter.";
 });
 
-document.querySelector("#clearKey").addEventListener("click", async () => {
+document.querySelector("#clearKey").addEventListener("click", () => {
   apiKey = "";
   apiKeyInput.value = "";
   setConnection(false);
@@ -234,17 +340,22 @@ document.querySelector("#clearKey").addEventListener("click", async () => {
   settingsMessage.textContent = "The key was cleared from this browser tab.";
 });
 
-async function start() {
+function start() {
   try {
-    const settings = await api("/api/settings");
-    activeModel = settings.model;
-    modelInput.value = activeModel;
-    setConnection(false);
-    await refreshConversations();
-    if (conversations.length) await openConversation(conversations[0].id);
-    else await createConversation();
+    conversations = loadConversations();
+    activeModel = localStorage.getItem(MODEL_KEY) || activeModel;
   } catch (error) {
-    connectionStatus.textContent = error.message;
+    storageAvailable = false;
+    railNote.textContent = `Saved history could not be loaded. New chats will stay in memory only. ${error.message}`;
+  }
+  modelInput.value = activeModel;
+  setConnection(false);
+  if (conversations.length) {
+    conversations.sort((left, right) => right.updated.localeCompare(left.updated));
+    renderConversations();
+    openConversation(conversations[0].id);
+  } else {
+    createConversation();
   }
 }
 
