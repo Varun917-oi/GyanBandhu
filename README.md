@@ -34,7 +34,7 @@ Open `http://127.0.0.1:5000`. The browser sends questions to the local server; t
 Conversation history is stored in each visitor's browser `localStorage`. Recent messages are sent to the AI service to generate replies and are not saved by the web server. The desktop app continues to store its own history in SQLite.
 
 ## Publish the browser app
-The static interface is published from the repository root with GitHub Pages at `https://varun917-oi.github.io/GyanBandhu/`. The Flask API is deployed separately to Render using the included `render.yaml` Blueprint. In Render, create a Blueprint from this repository and set `OPENROUTER_API_KEY` as a private service environment variable; never put a real key in GitHub, browser code, or chat. The Pages app calls the Render service configured in `static/config.js`.
+The static interface is published from the repository root with GitHub Pages at `https://varun917-oi.github.io/GyanBandhu/`. The Flask API is deployed separately at `https://gyanbandhu-public-api-varun917.onrender.com` using the included `render.yaml` Blueprint. Set `OPENROUTER_API_KEY` as a private Render service environment variable; never put a real key in GitHub, browser code, or chat. The Pages app calls the Render service configured in `static/config.js`.
 
 The shared provider key is used for all browser visitors, so requests consume your OpenRouter account quota and may incur charges. Configure a spending limit with OpenRouter. The API also limits each client IP to 8 requests per minute and caps prompt/history sizes; these limits reduce abuse but do not replace a provider-side spending cap. GitHub Pages search indexing can take time and is not guaranteed.
 
