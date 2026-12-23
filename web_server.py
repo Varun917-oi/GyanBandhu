@@ -1,0 +1,177 @@
+"""Public web app and server-side OpenRouter proxy."""
+from collections import deque
+import os
+import threading
+import time
+from typing import Any
+
+from flask import Flask, jsonify, request, send_from_directory
+from werkzeug.exceptions import RequestEntityTooLarge
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from core.ai_engine import AIError, OpenRouterClient
+from core.response_engine import (
+    DEPTH_OPTIONS,
+    SUBJECT_OPTIONS,
+    ResponseProfile,
+)
+
+app = Flask(__name__, static_folder="static", static_url_path="/static")
+app.config["MAX_CONTENT_LENGTH"] = 512 * 1024
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+MAX_PROMPT_LENGTH = 4000
+MAX_HISTORY_LENGTH = 24
+MAX_MESSAGE_LENGTH = 12000
+RATE_LIMIT_REQUESTS = 8
+RATE_LIMIT_WINDOW_SECONDS = 60
+
+_rate_lock = threading.Lock()
+_request_times: dict[str, deque[float]] = {}
+
+
+def _allowed_origins() -> set[str]:
+    configured = os.getenv(
+        "ALLOWED_ORIGINS",
+        "https://varun917-oi.github.io,http://127.0.0.1:8000,http://localhost:8000",
+    )
+    origins = {origin.strip().rstrip("/") for origin in configured.split(",") if origin.strip()}
+    render_url = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    if render_url:
+        origins.add(render_url)
+    return origins
+
+
+def _origin_is_allowed(origin: str | None) -> bool:
+    return (
+        origin is None
+        or origin == request.host_url.rstrip("/")
+        or origin in _allowed_origins()
+    )
+
+
+def _is_rate_limited(client_ip: str) -> bool:
+    now = time.monotonic()
+    with _rate_lock:
+        timestamps = _request_times.setdefault(client_ip, deque())
+        while timestamps and now - timestamps[0] >= RATE_LIMIT_WINDOW_SECONDS:
+            timestamps.popleft()
+        if len(timestamps) >= RATE_LIMIT_REQUESTS:
+            return True
+        timestamps.append(now)
+        if len(_request_times) > 4096:
+            expired = [
+                ip for ip, values in _request_times.items()
+                if not values or now - values[-1] >= RATE_LIMIT_WINDOW_SECONDS
+            ]
+            for ip in expired:
+                _request_times.pop(ip, None)
+        return False
+
+
+def _validate_payload(payload: Any) -> tuple[str, list[dict[str, str]], ResponseProfile] | str:
+    if not isinstance(payload, dict):
+        return "Request body must be a JSON object."
+
+    prompt = payload.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        return "A non-empty question is required."
+    prompt = prompt.strip()
+    if len(prompt) > MAX_PROMPT_LENGTH:
+        return f"Questions must be {MAX_PROMPT_LENGTH} characters or fewer."
+
+    history = payload.get("history", [])
+    if not isinstance(history, list) or len(history) > MAX_HISTORY_LENGTH:
+        return f"Conversation history must contain at most {MAX_HISTORY_LENGTH} messages."
+    validated_history: list[dict[str, str]] = []
+    for message in history:
+        if not isinstance(message, dict):
+            return "Each history item must contain a role and message."
+        role = message.get("role")
+        content = message.get("content")
+        if role not in ("user", "assistant") or not isinstance(content, str) or not content.strip():
+            return "History may contain only non-empty user and assistant messages."
+        content = content.strip()
+        if len(content) > MAX_MESSAGE_LENGTH:
+            return f"Each history message must be {MAX_MESSAGE_LENGTH} characters or fewer."
+        validated_history.append({"role": role, "content": content})
+
+    profile = payload.get("profile", {})
+    if not isinstance(profile, dict):
+        return "Profile must be a JSON object."
+    subject = profile.get("subject", "Auto Detect")
+    depth = profile.get("depth", "Standard")
+    if subject not in SUBJECT_OPTIONS:
+        return "Select a valid subject."
+    if depth not in DEPTH_OPTIONS:
+        return "Select a valid answer depth."
+
+    return prompt, validated_history, ResponseProfile(subject=subject, depth=depth)
+
+
+@app.after_request
+def add_api_headers(response):
+    if request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+        origin = request.headers.get("Origin")
+        if origin and _origin_is_allowed(origin):
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+            response.headers.add("Vary", "Origin")
+    return response
+
+
+@app.before_request
+def reject_untrusted_api_origins():
+    if request.path.startswith("/api/") and not _origin_is_allowed(request.headers.get("Origin")):
+        return jsonify(error="This website is not allowed to use the AI service."), 403
+    return None
+
+
+@app.errorhandler(RequestEntityTooLarge)
+def request_too_large(error):
+    return jsonify(error="The request is too large."), error.code or 413
+
+
+@app.get("/")
+def home():
+    return send_from_directory(app.root_path, "index.html")
+
+
+@app.get("/api/status")
+def api_status():
+    return jsonify(ready=bool(os.getenv("OPENROUTER_API_KEY", "").strip()))
+
+
+@app.route("/api/chat", methods=["POST", "OPTIONS"])
+def api_chat():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not os.getenv("OPENROUTER_API_KEY", "").strip():
+        return jsonify(error="The shared AI service is not configured yet."), 503
+    if not request.is_json:
+        return jsonify(error="Request must use application/json."), 400
+
+    validated = _validate_payload(request.get_json(silent=True))
+    if isinstance(validated, str):
+        return jsonify(error=validated), 400
+    prompt, history, profile = validated
+
+    client_ip = request.remote_addr or "unknown"
+    if _is_rate_limited(client_ip):
+        return jsonify(error="Too many questions from this connection. Please try again in a minute."), 429
+
+    client = OpenRouterClient(
+        api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
+        model=os.getenv("OPENROUTER_MODEL", "openai/gpt-4o-mini").strip(),
+    )
+    try:
+        answer = client.reply(history, prompt, profile)
+    except AIError as error:
+        return jsonify(error=str(error)), 502
+    return jsonify(answer=answer)
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=int(os.getenv("PORT", "5000")), debug=False)

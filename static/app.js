@@ -1,6 +1,7 @@
-const API_URL = "https://openrouter.ai/api/v1/chat/completions";
+const API_BASE_URL = (window.GYANBANDHU_API_BASE_URL || window.location.origin).replace(/\/+$/, "");
+const API_URL = `${API_BASE_URL}/api/chat`;
+const STATUS_URL = `${API_BASE_URL}/api/status`;
 const CONVERSATIONS_KEY = "gyanbandhu.conversations.v1";
-const MODEL_KEY = "gyanbandhu.model.v1";
 
 const conversationList = document.querySelector("#conversationList");
 const conversationSearch = document.querySelector("#conversationSearch");
@@ -10,9 +11,6 @@ const promptInput = document.querySelector("#promptInput");
 const sendButton = document.querySelector("#sendButton");
 const subjectInput = document.querySelector("#subjectInput");
 const depthInput = document.querySelector("#depthInput");
-const settingsForm = document.querySelector("#settingsForm");
-const apiKeyInput = document.querySelector("#apiKeyInput");
-const modelInput = document.querySelector("#modelInput");
 const settingsMessage = document.querySelector("#settingsMessage");
 const tutorView = document.querySelector("#tutorView");
 const settingsView = document.querySelector("#settingsView");
@@ -24,8 +22,6 @@ const railNote = document.querySelector(".rail-note");
 
 let activeConversation = null;
 let conversations = [];
-let apiKey = "";
-let activeModel = "openai/gpt-4o-mini";
 let storageAvailable = true;
 
 function loadConversations() {
@@ -54,10 +50,10 @@ function saveConversations() {
 }
 
 function setConnection(configured) {
-  keyStatus.textContent = configured ? "AI ready" : "Add your AI key";
+  keyStatus.textContent = configured ? "AI ready" : "AI unavailable";
   connectionStatus.textContent = configured
-    ? "Your key is ready in this tab"
-    : "Add your OpenRouter key in Settings";
+    ? "Shared AI service is ready"
+    : "Shared AI service is unavailable";
   document.querySelectorAll(".status-dot").forEach((dot) => {
     dot.classList.toggle("ready", configured);
     dot.classList.toggle("error", !configured);
@@ -193,69 +189,27 @@ function currentConversation() {
   return conversations.find((item) => item.id === activeConversation);
 }
 
-function systemPrompt() {
-  const depthGuidance = {
-    Auto: "Choose an appropriate concise or detailed answer based on the question.",
-    Quick: "Answer directly and concisely, with only the context needed for correctness.",
-    Standard: "Give a balanced explanation with enough context to be useful.",
-    Detailed: "Give a thorough, clearly organized explanation when useful.",
-  };
-  return [
-    "You are GYANBANDHU, a helpful, accurate learning companion.",
-    "Be clear and relevant. Never invent facts or claim exact syllabus alignment without evidence.",
-    "Do not reveal hidden chain-of-thought. Give useful conclusions and verifiable steps.",
-    `Selected subject: ${subjectInput.value}. Infer the subject when Auto Detect is selected.`,
-    `Answer depth: ${depthInput.value}. ${depthGuidance[depthInput.value] || depthGuidance.Standard}`,
-  ].join("\n");
-}
-
 async function requestAnswer(conversation) {
-  const messagesForModel = [
-    { role: "system", content: systemPrompt() },
-    ...conversation.messages.slice(-24).map(({ role, content }) => ({ role, content })),
-  ];
+  const recentMessages = conversation.messages.slice(-25);
+  const latestMessage = recentMessages[recentMessages.length - 1];
+  const history = recentMessages.slice(0, -1);
   const response = await fetch(API_URL, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      "HTTP-Referer": window.location.origin,
-      "X-Title": "GYANBANDHU",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: activeModel,
-      messages: messagesForModel,
-      temperature: 0.7,
-      max_tokens: 1200,
+      prompt: latestMessage.content,
+      history,
+      profile: { subject: subjectInput.value, depth: depthInput.value },
     }),
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
-      throw new Error("OpenRouter rejected this API key or model access.");
-    }
-    if (response.status === 429) {
-      throw new Error("OpenRouter rate limit or account quota reached.");
-    }
-    const detail = typeof payload.error?.message === "string" ? payload.error.message : "";
-    throw new Error(detail || `OpenRouter request failed (HTTP ${response.status}).`);
+    throw new Error(payload.error || `AI service request failed (HTTP ${response.status}).`);
   }
-  let answer = payload.choices?.[0]?.message?.content;
-  if (Array.isArray(answer)) {
-    answer = answer.filter((part) => typeof part?.text === "string").map((part) => part.text).join("");
+  if (typeof payload.answer !== "string" || !payload.answer.trim()) {
+    throw new Error("AI service returned an empty or invalid response.");
   }
-  if (typeof answer !== "string" || !answer.trim()) {
-    throw new Error("OpenRouter returned an empty or invalid response.");
-  }
-  return answer;
-}
-
-function persistModel() {
-  try {
-    localStorage.setItem(MODEL_KEY, activeModel);
-  } catch (error) {
-    settingsMessage.textContent = `Model choice could not be saved in this browser. ${error.message}`;
-  }
+  return payload.answer;
 }
 
 chatForm.addEventListener("submit", async (event) => {
@@ -263,13 +217,6 @@ chatForm.addEventListener("submit", async (event) => {
   const prompt = promptInput.value.trim();
   const conversation = currentConversation();
   if (!prompt || !conversation || sendButton.disabled) return;
-  if (!apiKey) {
-    showView("settings");
-    settingsMessage.classList.add("error");
-    settingsMessage.textContent = "Add your own OpenRouter API key before sending a question.";
-    apiKeyInput.focus();
-    return;
-  }
 
   promptInput.value = "";
   conversation.messages.push({ role: "user", content: prompt });
@@ -309,46 +256,31 @@ tutorNav.addEventListener("click", () => showView("tutor"));
 settingsNav.addEventListener("click", () => showView("settings"));
 document.querySelector("#openSettings").addEventListener("click", () => showView("settings"));
 
-settingsForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  settingsMessage.classList.remove("error");
-  const nextKey = apiKeyInput.value.trim();
-  const nextModel = modelInput.value.trim();
-  if (nextKey && (!/^[\x00-\x7F]+$/.test(nextKey) || nextKey.length > 512)) {
-    settingsMessage.classList.add("error");
-    settingsMessage.textContent = "Enter a valid ASCII API key.";
-    return;
-  }
-  if (!nextModel || nextModel.length > 128) {
-    settingsMessage.classList.add("error");
-    settingsMessage.textContent = "Model ID must be 1–128 characters.";
-    return;
-  }
-  if (nextKey) apiKey = nextKey;
-  activeModel = nextModel;
-  apiKeyInput.value = "";
-  persistModel();
-  setConnection(Boolean(apiKey));
-  settingsMessage.textContent = "Your key is held in this tab only and sent directly to OpenRouter.";
-});
-
-document.querySelector("#clearKey").addEventListener("click", () => {
-  apiKey = "";
-  apiKeyInput.value = "";
+async function refreshConnection() {
   setConnection(false);
-  settingsMessage.classList.remove("error");
-  settingsMessage.textContent = "The key was cleared from this browser tab.";
-});
+  settingsMessage.textContent = "Checking AI service…";
+  try {
+    const response = await fetch(STATUS_URL);
+    if (!response.ok) throw new Error(`AI service returned HTTP ${response.status}.`);
+    const payload = await response.json();
+    const configured = payload.ready === true;
+    setConnection(configured);
+    settingsMessage.textContent = configured
+      ? "The shared AI service is ready. No personal API key is needed."
+      : "The shared AI service is not configured yet. Please try again later.";
+  } catch (error) {
+    setConnection(false);
+    settingsMessage.textContent = `The shared AI service could not be reached. ${error.message}`;
+  }
+}
 
 function start() {
   try {
     conversations = loadConversations();
-    activeModel = localStorage.getItem(MODEL_KEY) || activeModel;
   } catch (error) {
     storageAvailable = false;
     railNote.textContent = `Saved history could not be loaded. New chats will stay in memory only. ${error.message}`;
   }
-  modelInput.value = activeModel;
   setConnection(false);
   if (conversations.length) {
     conversations.sort((left, right) => right.updated.localeCompare(left.updated));
@@ -357,6 +289,7 @@ function start() {
   } else {
     createConversation();
   }
+  refreshConnection();
 }
 
 start();

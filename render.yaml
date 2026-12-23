@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: gyanbandhu-public-api-varun917
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 90 web_server:app
+    healthCheckPath: /api/status
+    autoDeploy: true
+    envVars:
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: openai/gpt-4o-mini
+      - key: ALLOWED_ORIGINS
+        value: https://varun917-oi.github.io,http://127.0.0.1:8000,http://localhost:8000
