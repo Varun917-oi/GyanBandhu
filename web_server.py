@@ -10,6 +10,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from core.ai_engine import AIError, OpenRouterClient
+from core.markdown_renderer import markdown_html
 from core.response_engine import (
     DEPTH_OPTIONS,
     SUBJECT_OPTIONS,
@@ -23,6 +24,7 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 MAX_PROMPT_LENGTH = 4000
 MAX_HISTORY_LENGTH = 24
 MAX_MESSAGE_LENGTH = 12000
+MAX_RENDER_MESSAGES = 24
 RATE_LIMIT_REQUESTS = 8
 RATE_LIMIT_WINDOW_SECONDS = 60
 
@@ -170,7 +172,25 @@ def api_chat():
         answer = client.reply(history, prompt, profile)
     except AIError as error:
         return jsonify(error=str(error)), 502
-    return jsonify(answer=answer)
+    return jsonify(answer=answer, answer_html=markdown_html(answer))
+
+
+@app.post("/api/render")
+def api_render():
+    if not request.is_json:
+        return jsonify(error="Request must use application/json."), 400
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="Request body must be a JSON object."), 400
+    answers = payload.get("answers")
+    if not isinstance(answers, list) or not answers or len(answers) > MAX_RENDER_MESSAGES:
+        return jsonify(error=f"Provide between 1 and {MAX_RENDER_MESSAGES} answers to format."), 400
+    if any(
+        not isinstance(answer, str) or len(answer) > MAX_MESSAGE_LENGTH
+        for answer in answers
+    ):
+        return jsonify(error=f"Each answer must be text no longer than {MAX_MESSAGE_LENGTH} characters."), 400
+    return jsonify(answers_html=[markdown_html(answer) for answer in answers])
 
 
 if __name__ == "__main__":

@@ -31,14 +31,18 @@ class WebServerTests(unittest.TestCase):
             "history": [{"role": "user", "content": "Previous question"}],
             "profile": {"subject": "Mathematics", "depth": "Detailed"},
         }
+        answer = "# Answer\n\n- **First point**"
         with (
             patch.dict(os.environ, {"OPENROUTER_API_KEY": "server-secret"}),
             patch.object(web_server, "OpenRouterClient") as client_class,
         ):
-            client_class.return_value.reply.return_value = "4"
+            client_class.return_value.reply.return_value = answer
             response = self.client.post("/api/chat", json=body)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json(), {"answer": "4"})
+        self.assertEqual(response.get_json(), {
+            "answer": answer,
+            "answer_html": '<h1>Answer</h1>\n<ul>\n<li><strong>First point</strong></li>\n</ul>',
+        })
         client_class.assert_called_once_with(
             api_key="server-secret",
             model="openai/gpt-4o-mini",
@@ -48,6 +52,26 @@ class WebServerTests(unittest.TestCase):
         self.assertEqual(question, body["prompt"])
         self.assertEqual(profile.subject, "Mathematics")
         self.assertEqual(profile.depth, "Detailed")
+
+    def test_render_formats_saved_markdown_and_sanitizes_html(self):
+        response = self.client.post(
+            "/api/render",
+            json={"answers": ["# Answer\n\n- **First point**", "<script>alert(1)</script>"]},
+        )
+        self.assertEqual(response.status_code, 200)
+        rendered = response.get_json()["answers_html"]
+        self.assertIn("<h1>Answer</h1>", rendered[0])
+        self.assertIn("<strong>First point</strong>", rendered[0])
+        self.assertNotIn("<script>", rendered[1])
+
+    def test_render_rejects_invalid_or_oversized_batches(self):
+        response = self.client.post("/api/render", json={"answers": [3]})
+        self.assertEqual(response.status_code, 400)
+        response = self.client.post(
+            "/api/render",
+            json={"answers": ["answer"] * (web_server.MAX_RENDER_MESSAGES + 1)},
+        )
+        self.assertEqual(response.status_code, 400)
 
     def test_chat_rejects_client_supplied_system_messages(self):
         body = {

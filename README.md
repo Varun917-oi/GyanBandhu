@@ -6,7 +6,7 @@ OpenRouter chat runs in a background thread and stores conversations in SQLite. 
 
 The desktop and browser interfaces use a three-column tutor layout with searchable, date-grouped conversations and a deep navy/indigo visual theme. The public browser app uses a small server-side proxy for OpenRouter requests, so visitors do not need personal API keys. Chat history stays in each visitor's browser.
 
-Markdown rendering supports headings, lists, tables, quotes, fenced code with syntax highlighting, and a safe HTML allowlist. Common inline and display math delimiters are converted to readable Unicode notation. The local SymPy checker validates standalone numeric equalities and asks the model to correct detected mistakes once; symbolic and LaTeX equations are deliberately not reported as independently verified.
+Desktop and browser answers render Markdown headings, lists, tables, quotes, fenced code with syntax highlighting, and a safe HTML allowlist. Previously saved browser answers are formatted when their conversation is reopened. Each browser answer also offers Regenerate, Simpler, Example, Summarize, Translate, and Practice follow-ups. Common inline and display math delimiters are converted to readable Unicode notation. The local SymPy checker validates standalone numeric equalities and asks the model to correct detected mistakes once; symbolic and LaTeX equations are deliberately not reported as independently verified.
 
 Full MathJax/LaTeX typesetting is not bundled: Qt WebEngine is not part of the current Essentials-only installation. Voice, learning, quiz, and desktop-assistant sections remain planned for later stages.
 

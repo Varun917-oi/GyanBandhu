@@ -24,6 +24,52 @@ let activeConversation = null;
 let conversations = [];
 let storageAvailable = true;
 
+const SAFE_MARKDOWN_TAGS = new Set([
+  "a", "blockquote", "br", "code", "div", "em", "h1", "h2", "h3", "h4",
+  "hr", "li", "ol", "p", "pre", "span", "strong", "sub", "sup", "table",
+  "tbody", "td", "th", "thead", "tr", "ul",
+]);
+const FOLLOW_UP_ACTIONS = [
+  { label: "Regenerate", regenerate: true },
+  { label: "Simpler", prompt: "Explain the previous answer more simply, using clear short sentences." },
+  { label: "Example", prompt: "Give a worked example that illustrates the previous answer." },
+  { label: "Summarize", prompt: "Summarize the previous answer in a few concise bullet points." },
+  { label: "Translate", prompt: "Translate the previous answer into the language of my original question." },
+  { label: "Practice", prompt: "Create three practice questions about the previous answer, followed by a clearly labelled answer key." },
+];
+
+function appendSafeMarkdown(parent, html) {
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  function copyNode(source, target) {
+    if (source.nodeType === Node.TEXT_NODE) {
+      target.append(document.createTextNode(source.nodeValue));
+      return;
+    }
+    if (source.nodeType !== Node.ELEMENT_NODE) return;
+    const tag = source.tagName.toLowerCase();
+    if (!SAFE_MARKDOWN_TAGS.has(tag)) {
+      source.childNodes.forEach((child) => copyNode(child, target));
+      return;
+    }
+    const element = document.createElement(tag);
+    for (const attribute of source.attributes) {
+      if (attribute.name === "class" && /^[a-zA-Z0-9 _-]{1,160}$/.test(attribute.value)) {
+        element.className = attribute.value;
+      } else if (tag === "a" && attribute.name === "href") {
+        try {
+          const url = new URL(attribute.value);
+          if (["http:", "https:", "mailto:"].includes(url.protocol)) element.href = url.href;
+        } catch {
+          continue;
+        }
+      }
+    }
+    source.childNodes.forEach((child) => copyNode(child, element));
+    target.append(element);
+  }
+  parsed.body.childNodes.forEach((child) => copyNode(child, parent));
+}
+
 function loadConversations() {
   const stored = localStorage.getItem(CONVERSATIONS_KEY);
   if (!stored) return [];
@@ -108,7 +154,7 @@ function renderConversations() {
   });
 }
 
-function appendMessage(role, content, isError = false) {
+function appendMessage(role, content, isError = false, html = null, followUp = null) {
   const row = document.createElement("article");
   row.className = `message-row ${role}${isError ? " message-error" : ""}`;
   const bubble = document.createElement("div");
@@ -121,8 +167,22 @@ function appendMessage(role, content, isError = false) {
   }
   const body = document.createElement("div");
   body.className = "message-content";
-  body.textContent = content;
+  if (role !== "user" && typeof html === "string") appendSafeMarkdown(body, html);
+  else body.textContent = content;
   bubble.append(body);
+  if (role === "assistant" && !isError && followUp) {
+    const actions = document.createElement("div");
+    actions.className = "message-actions";
+    FOLLOW_UP_ACTIONS.forEach((action) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "message-action";
+      button.textContent = action.label;
+      button.addEventListener("click", () => runFollowUp(action, followUp));
+      actions.append(button);
+    });
+    bubble.append(actions);
+  }
   row.append(bubble);
   messages.append(row);
   messages.scrollTop = messages.scrollHeight;
@@ -152,7 +212,25 @@ function renderMessages(conversation) {
     renderWelcome();
     return;
   }
-  conversation.messages.forEach((message) => appendMessage(message.role, message.content));
+  const history = [];
+  let lastPrompt = null;
+  let promptHistory = [];
+  conversation.messages.forEach((message) => {
+    if (message.role === "user") {
+      lastPrompt = message.content;
+      promptHistory = history.slice();
+      appendMessage(message.role, message.content);
+    } else {
+      appendMessage(
+        message.role,
+        message.content,
+        false,
+        message.html,
+        lastPrompt ? { prompt: lastPrompt, history: promptHistory, answer: message.content } : null,
+      );
+    }
+    history.push({ role: message.role, content: message.content });
+  });
 }
 
 function openConversation(conversationId) {
@@ -163,6 +241,7 @@ function openConversation(conversationId) {
     return;
   }
   renderMessages(conversation);
+  formatSavedAnswers(conversation);
   renderConversations();
   showView("tutor");
 }
@@ -189,15 +268,48 @@ function currentConversation() {
   return conversations.find((item) => item.id === activeConversation);
 }
 
-async function requestAnswer(conversation) {
+async function formatSavedAnswers(conversation) {
+  const missing = conversation.messages.filter((message) =>
+    message.role === "assistant" && typeof message.html !== "string"
+  );
+  try {
+    for (let offset = 0; offset < missing.length; offset += 24) {
+      const batch = missing.slice(offset, offset + 24);
+      const response = await fetch(`${API_BASE_URL}/api/render`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers: batch.map((message) => message.content) }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error || `Markdown service request failed (HTTP ${response.status}).`);
+      }
+      if (!Array.isArray(payload.answers_html) || payload.answers_html.length !== batch.length ||
+          payload.answers_html.some((html) => typeof html !== "string")) {
+        throw new Error("Markdown service returned an invalid response.");
+      }
+      batch.forEach((message, index) => {
+        message.html = payload.answers_html[index];
+      });
+    }
+    if (missing.length) {
+      saveConversations();
+      if (activeConversation === conversation.id) renderMessages(conversation);
+    }
+  } catch (error) {
+    railNote.textContent = `Saved answers could not be formatted. ${error.message}`;
+  }
+}
+
+async function requestAnswer(conversation, historyOverride = null, promptOverride = null) {
   const recentMessages = conversation.messages.slice(-25);
   const latestMessage = recentMessages[recentMessages.length - 1];
-  const history = recentMessages.slice(0, -1);
+  const history = (historyOverride || recentMessages.slice(0, -1)).slice(-24);
   const response = await fetch(API_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      prompt: latestMessage.content,
+      prompt: promptOverride || latestMessage.content,
       history,
       profile: { subject: subjectInput.value, depth: depthInput.value },
     }),
@@ -209,27 +321,27 @@ async function requestAnswer(conversation) {
   if (typeof payload.answer !== "string" || !payload.answer.trim()) {
     throw new Error("AI service returned an empty or invalid response.");
   }
-  return payload.answer;
+  return { content: payload.answer, html: typeof payload.answer_html === "string" ? payload.answer_html : null };
 }
 
-chatForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const prompt = promptInput.value.trim();
+async function sendPrompt(prompt, options = {}) {
   const conversation = currentConversation();
   if (!prompt || !conversation || sendButton.disabled) return;
 
-  promptInput.value = "";
-  conversation.messages.push({ role: "user", content: prompt });
-  if (conversation.title === "New conversation") conversation.title = prompt.slice(0, 55);
-  conversation.updated = new Date().toISOString();
-  saveConversations();
-  renderMessages(conversation);
+  if (options.includePrompt !== false) {
+    if (options.preserveInput !== true) promptInput.value = "";
+    conversation.messages.push({ role: "user", content: prompt });
+    if (conversation.title === "New conversation") conversation.title = prompt.slice(0, 55);
+    conversation.updated = new Date().toISOString();
+    saveConversations();
+    renderMessages(conversation);
+  }
   const pending = appendMessage("assistant", "Thinking…");
   pending.classList.add("thinking");
   sendButton.disabled = true;
   try {
-    const answer = await requestAnswer(conversation);
-    conversation.messages.push({ role: "assistant", content: answer });
+    const answer = await requestAnswer(conversation, options.history, prompt);
+    conversation.messages.push({ role: "assistant", content: answer.content, html: answer.html });
     conversation.updated = new Date().toISOString();
     saveConversations();
     renderMessages(conversation);
@@ -241,6 +353,30 @@ chatForm.addEventListener("submit", async (event) => {
     sendButton.disabled = false;
     promptInput.focus();
   }
+}
+
+function runFollowUp(action, followUp) {
+  if (action.regenerate) {
+    sendPrompt(followUp.prompt, {
+      history: followUp.history,
+      includePrompt: false,
+      preserveInput: true,
+    });
+    return;
+  }
+  sendPrompt(action.prompt, {
+    history: [
+      ...followUp.history,
+      { role: "user", content: followUp.prompt },
+      { role: "assistant", content: followUp.answer },
+    ],
+    preserveInput: true,
+  });
+}
+
+chatForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sendPrompt(promptInput.value.trim());
 });
 
 promptInput.addEventListener("keydown", (event) => {
