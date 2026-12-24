@@ -4,11 +4,13 @@
 ## Current implementation
 OpenRouter chat runs in a background thread and stores conversations in SQLite. The existing Settings page includes subject selection/auto-detection, response depth, exam marks, learner level, board, language, difficulty, and exam mode. Responses can be regenerated, simplified, summarized, translated, expanded with an example, or turned into practice questions.
 
-The desktop and browser interfaces use a three-column tutor layout with searchable, date-grouped conversations and a deep navy/indigo visual theme. The public browser app uses a small server-side proxy for OpenRouter requests, so visitors do not need personal API keys. Chat history stays in each visitor's browser.
+The desktop and browser interfaces use a deep navy/indigo visual theme. The public browser app uses a small server-side proxy for OpenRouter requests, so visitors do not need personal API keys. Chat history stays in each visitor's browser.
 
 Desktop and browser answers render Markdown headings, lists, tables, quotes, fenced code with syntax highlighting, and a safe HTML allowlist. Previously saved browser answers are formatted when their conversation is reopened. Each browser answer also offers Regenerate, Simpler, Example, Summarize, Translate, and Practice follow-ups. Common inline and display math delimiters are converted to readable Unicode notation. The local SymPy checker validates standalone numeric equalities and asks the model to correct detected mistakes once; symbolic and LaTeX equations are deliberately not reported as independently verified.
 
-Full MathJax/LaTeX typesetting is not bundled: Qt WebEngine is not part of the current Essentials-only installation. Voice, learning, quiz, and desktop-assistant sections remain planned for later stages.
+The browser app now includes Study planning with day/week/month task filters, a focus timer, practice-based revision reminders, and Subjects with learner-managed chapter/topic trackers. It includes AI-generated multiple-choice, true/false, numerical, and fill-in practice with recorded results, a personal Library, browser speech recognition and speech playback where supported, and Progress summaries calculated from recorded tasks, sessions, practice results, and self-reported topic status. Each module's local activity is partitioned by Google account on that browser. Tutor supports ten selectable teaching modes. Text, Markdown, and CSV files can be used for AI summaries and revision notes. PDF and image uploads support local preview; DOCX and PPTX files can be downloaded, but document text extraction and retrieval-augmented question answering are not implemented.
+
+The curriculum page deliberately reports that official chapter data is missing; it does not invent syllabus coverage. The browser voice page depends on browser speech features and does not provide microphone selection or wake-word detection. Learning activities do not sync between devices. Full MathJax/LaTeX typesetting is not bundled: Qt WebEngine is not part of the current Essentials-only desktop installation.
 
 ## Run on Windows
 Requires Python 3.11+.

@@ -57,6 +57,11 @@ class ResponseEngineTests(unittest.TestCase):
         self.assertIn("Respond in Hindi", prompt)
         self.assertIn("Do not provide hidden chain-of-thought", prompt)
 
+    def test_socratic_teaching_mode_guides_without_revealing_answer(self):
+        prompt = build_system_prompt("Solve this equation", ResponseProfile(teaching_mode="Socratic Teaching"))
+        self.assertIn("one focused question or hint at a time", prompt)
+        self.assertIn("Teaching mode: Socratic Teaching", prompt)
+
     def test_prompt_uses_shared_profile_without_claiming_unverified_curriculum(self):
         student = StudentProfile.from_dict({
             "student_id": "local-student-id", "class_level": "Class 9", "board": "CBSE",

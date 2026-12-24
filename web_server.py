@@ -17,6 +17,7 @@ from core.markdown_renderer import markdown_html
 from core.response_engine import (
     DEPTH_OPTIONS,
     SUBJECT_OPTIONS,
+    TEACHING_MODES,
     ResponseProfile,
 )
 from core.curriculum import CurriculumCatalog
@@ -158,10 +159,13 @@ def _validate_payload(payload: Any) -> tuple[str, list[dict[str, str]], Response
         return "Profile must be a JSON object."
     subject = profile.get("subject", "Auto Detect")
     depth = profile.get("depth", "Standard")
+    teaching_mode = profile.get("teaching_mode", "Teach Me")
     if subject not in SUBJECT_OPTIONS:
         return "Select a valid subject."
     if depth not in DEPTH_OPTIONS:
         return "Select a valid answer depth."
+    if teaching_mode not in TEACHING_MODES:
+        return "Select a valid teaching mode."
     try:
         student = StudentProfile.from_dict(profile)
     except ProfileValidationError as error:
@@ -179,6 +183,7 @@ def _validate_payload(payload: Any) -> tuple[str, list[dict[str, str]], Response
         board=board,
         language=preferred_language,
         student_profile=student,
+        teaching_mode=teaching_mode,
     )
 
 

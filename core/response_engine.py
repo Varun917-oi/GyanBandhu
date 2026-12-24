@@ -12,6 +12,11 @@ SUBJECT_OPTIONS = (
     "Professional / Technical",
 )
 DEPTH_OPTIONS = ("Auto", "Quick", "Standard", "Detailed")
+TEACHING_MODES = (
+    "Teach Me", "Explain Simply", "Explain in Detail", "Socratic Teaching",
+    "Exam Preparation", "Concept Mastery", "Homework Guidance", "Doubt Solver",
+    "Example Generator", "Revision Teacher",
+)
 MARK_OPTIONS = ("Auto", "1", "2", "3", "5", "10")
 BOARD_OPTIONS = ("General", "CBSE", "ICSE", "Other")
 LANGUAGE_OPTIONS = ("Auto", "English", "Hindi")
@@ -30,6 +35,7 @@ class ResponseProfile:
     difficulty: str = "Auto"
     exam_mode: bool = False
     student_profile: StudentProfile | None = None
+    teaching_mode: str = "Teach Me"
 
 
 _SUBJECT_CUES = (
@@ -143,6 +149,21 @@ def build_system_prompt(question: str, profile: ResponseProfile | None = None) -
         f"Detected request intent: {detect_intent(question)}.",
         f"Response depth: {depth}.",
     ]
+    mode = profile.teaching_mode if profile.teaching_mode in TEACHING_MODES else "Teach Me"
+    lines.append(f"Teaching mode: {mode}.")
+    mode_guidance = {
+        "Explain Simply": "Use plain words, short steps, and one familiar example. Define necessary terms.",
+        "Explain in Detail": "Expand the explanation with relevant reasoning, steps, and examples.",
+        "Socratic Teaching": "Guide with one focused question or hint at a time. Do not reveal the final answer unless requested.",
+        "Exam Preparation": "Focus on examinable concepts and clear answer structure. Do not claim syllabus alignment unless verified.",
+        "Concept Mastery": "Check prerequisites, explain the core idea, address a common misconception, and end with a brief check question.",
+        "Homework Guidance": "Help the learner understand the method. Scaffold the next step instead of immediately doing the whole exercise unless they request a direct solution.",
+        "Doubt Solver": "Answer the specific confusion directly, then briefly explain why.",
+        "Example Generator": "Use a relevant worked example and explain how each step connects to the concept.",
+        "Revision Teacher": "Prioritize concise recall prompts, key facts, and spaced review suggestions.",
+    }
+    if mode in mode_guidance:
+        lines.append(mode_guidance[mode])
     if depth == "Quick":
         lines.append("Prefer a concise direct answer, with only the context needed for correctness.")
     elif depth == "Detailed":

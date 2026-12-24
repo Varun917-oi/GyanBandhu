@@ -116,6 +116,7 @@ class WebServerTests(unittest.TestCase):
             "profile": {
                 "subject": "Mathematics",
                 "depth": "Detailed",
+                "teaching_mode": "Socratic Teaching",
                 "education_level": "Class 10",
                 "goals": "Become a software engineer",
                 "student_id": "student-local-1",
@@ -150,10 +151,15 @@ class WebServerTests(unittest.TestCase):
         self.assertEqual(question, body["prompt"])
         self.assertEqual(profile.subject, "Mathematics")
         self.assertEqual(profile.depth, "Detailed")
+        self.assertEqual(profile.teaching_mode, "Socratic Teaching")
         self.assertEqual(profile.education_level, "Class 10")
         self.assertEqual(profile.goals, "Become a software engineer")
         self.assertEqual(profile.student_profile.student_id, "student-local-1")
         self.assertEqual(profile.student_profile.subjects, ("Mathematics", "Physics"))
+
+    def test_chat_rejects_unknown_teaching_mode(self):
+        payload = {"prompt": "Explain photosynthesis", "profile": {"teaching_mode": "Reveal chain of thought"}}
+        self.assertIn("valid teaching mode", web_server._validate_payload(payload))
 
     def test_chat_rejects_oversized_learner_profile_fields(self):
         for field, value in (("education_level", "x" * 41), ("goals", "x" * 501)):

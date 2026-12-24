@@ -11,6 +11,7 @@
   <title>GYANBANDHU — Your Voice. Our Wisdom.</title>
   <link rel="stylesheet" href="./static/app.css">
   <script src="./static/config.js" defer></script>
+  <script src="./static/learning_modules.js" defer></script>
   <script src="./static/app.js" defer></script>
 </head>
 <body>
@@ -73,8 +74,14 @@
     <nav class="primary-nav" aria-label="Main navigation">
       <a class="brand" href="./" aria-label="GYANBANDHU home"><span>✦</span> GYANBANDHU</a>
       <p class="tagline">YOUR VOICE. OUR WISDOM.</p>
-      <button class="nav-link active" id="tutorNav" type="button">⌂ <span>Tutor</span></button>
-      <button class="nav-link" id="settingsNav" type="button">⚙ <span>Settings</span></button>
+      <button class="nav-link active" id="tutorNav" type="button" aria-label="Tutor">⌂ <span>Tutor</span></button>
+      <button class="nav-link" data-module="study" type="button" aria-label="Study">▦ <span>Study</span></button>
+      <button class="nav-link" data-module="voice" type="button" aria-label="Voice Assistant">◖ <span>Voice Assistant</span></button>
+      <button class="nav-link" data-module="subjects" type="button" aria-label="Subjects">≡ <span>Subjects</span></button>
+      <button class="nav-link" data-module="practice" type="button" aria-label="Practice">▣ <span>Practice</span></button>
+      <button class="nav-link" data-module="library" type="button" aria-label="Library">▤ <span>Library</span></button>
+      <button class="nav-link" data-module="analytics" type="button" aria-label="Progress">◫ <span>Progress</span></button>
+      <button class="nav-link" id="settingsNav" type="button" aria-label="Settings">⚙ <span>Settings</span></button>
       <div class="nav-bottom">
         <span class="status-dot"></span>
         <span id="connectionStatus">Starting tutor…</span>
@@ -131,6 +138,12 @@
               <select id="depthInput">
                 <option>Auto</option><option>Quick</option><option selected>Standard</option><option>Detailed</option>
               </select>
+              <label class="visually-hidden" for="teachingModeInput">Teaching mode</label>
+              <select id="teachingModeInput" title="Choose a teaching style">
+                <option>Teach Me</option><option>Explain Simply</option><option>Explain in Detail</option>
+                <option>Socratic Teaching</option><option>Exam Preparation</option><option>Concept Mastery</option>
+                <option>Homework Guidance</option><option>Doubt Solver</option><option>Example Generator</option><option>Revision Teacher</option>
+              </select>
             </div>
             <button class="send-button" id="sendButton" type="submit" aria-label="Send question">➜</button>
           </div>
@@ -153,6 +166,7 @@
           <button id="editLearnerProfile" class="secondary-button" type="button">Edit learner profile</button>
         </div>
       </section>
+      <section id="moduleView" class="module-view" aria-live="polite" hidden></section>
     </main>
   </div>
 </body>

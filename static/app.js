@@ -36,9 +36,12 @@ const promptInput = document.querySelector("#promptInput");
 const sendButton = document.querySelector("#sendButton");
 const subjectInput = document.querySelector("#subjectInput");
 const depthInput = document.querySelector("#depthInput");
+const teachingModeInput = document.querySelector("#teachingModeInput");
 const settingsMessage = document.querySelector("#settingsMessage");
 const tutorView = document.querySelector("#tutorView");
 const settingsView = document.querySelector("#settingsView");
+const moduleView = document.querySelector("#moduleView");
+const conversationRail = document.querySelector(".conversation-rail");
 const tutorNav = document.querySelector("#tutorNav");
 const settingsNav = document.querySelector("#settingsNav");
 const connectionStatus = document.querySelector("#connectionStatus");
@@ -204,11 +207,18 @@ function setConnection(configured) {
 
 function showView(view) {
   const isSettings = view === "settings";
-  tutorView.hidden = isSettings;
+  const isTutor = view === "tutor";
+  const isModule = !isTutor;
+  tutorView.hidden = !isTutor;
   settingsView.hidden = !isSettings;
-  tutorNav.classList.toggle("active", !isSettings);
+  moduleView.hidden = !isModule;
+  conversationRail.hidden = !isTutor;
+  appShell.classList.toggle("module-mode", isModule);
+  tutorNav.classList.toggle("active", isTutor);
   settingsNav.classList.toggle("active", isSettings);
-  document.querySelector("#pageTitle").textContent = isSettings ? "Settings" : "AI Tutor";
+  document.querySelectorAll("[data-module]").forEach((button) => button.classList.toggle("active", button.dataset.module === view));
+  const title = isTutor ? "AI Tutor" : window.GyanbandhuModules?.render(view) || view;
+  document.querySelector("#pageTitle").textContent = title;
 }
 
 function dateGroup(updated) {
@@ -414,6 +424,7 @@ async function requestAnswer(conversation, historyOverride = null, promptOverrid
       profile: {
         subject: subjectInput.value,
         depth: depthInput.value,
+        teaching_mode: teachingModeInput.value,
         ...activeLearnerProfile,
       },
     }),
@@ -501,6 +512,9 @@ document.querySelector("#newConversation").addEventListener("click", createConve
 signOutButton.addEventListener("click", () => signOut("You have signed out."));
 tutorNav.addEventListener("click", () => showView("tutor"));
 settingsNav.addEventListener("click", () => showView("settings"));
+document.querySelectorAll("[data-module]").forEach((button) => {
+  button.addEventListener("click", () => showView(button.dataset.module));
+});
 document.querySelector("#openSettings").addEventListener("click", () => showView("settings"));
 
 async function refreshConnection() {
@@ -566,6 +580,46 @@ function updateLearnerProfileSummary() {
 function openAuthenticatedWorkspace() {
   learnerProfileScreen.hidden = true;
   appShell.hidden = false;
+  window.GyanbandhuModules?.initialize({
+    root: moduleView,
+    apiBase: API_BASE_URL,
+    userId: activeUser.id,
+    getProfile: () => activeLearnerProfile,
+    updateProfile: (profile) => {
+      activeLearnerProfile = normalizeStudentProfile({ ...activeLearnerProfile, ...profile }, activeUser);
+      try { localStorage.setItem(learnerProfileStorageKey(activeUser.id), JSON.stringify(activeLearnerProfile)); }
+      catch (error) { throw new Error(`Could not save this profile in browser storage. ${error.message}`); }
+      updateLearnerProfileSummary();
+    },
+    askAI: async (prompt, selectedSubject = "Auto Detect") => {
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem(GOOGLE_TOKEN_KEY) || ""}` },
+        body: JSON.stringify({ prompt, history: [], profile: { subject: selectedSubject, depth: "Standard", teaching_mode: "Teach Me", ...activeLearnerProfile } }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 401) signOut("Your Google sign-in expired. Please sign in again.");
+        throw new Error(payload.error || `AI service request failed (HTTP ${response.status}).`);
+      }
+      if (typeof payload.answer !== "string" || !payload.answer.trim()) throw new Error("AI service returned an empty response.");
+      return payload.answer;
+    },
+    goTutor: (prompt, subject = "Auto Detect") => {
+      showView("tutor");
+      if ([...subjectInput.options].some((option) => option.value === subject)) subjectInput.value = subject;
+      if (prompt) { createConversation(); promptInput.value = prompt; chatForm.requestSubmit(); }
+      else promptInput.focus();
+    },
+    editProfile: () => showLearnerProfileScreen({ editing: true }),
+    getConversations: () => conversations,
+    deleteLocalAccountData: () => {
+      localStorage.removeItem(learnerProfileStorageKey(activeUser.id));
+      localStorage.removeItem(conversationStorageKey(activeUser.id));
+      localStorage.removeItem(`gyanbandhu.learning-data.v1.${encodeURIComponent(activeUser.id)}`);
+      signOut("Local data for this account was deleted from this browser.");
+    },
+  });
   storageAvailable = true;
   try {
     conversations = loadConversations(activeUser.id);
@@ -768,6 +822,7 @@ function signOut(message) {
   activeLearnerProfile = null;
   activeConversation = null;
   conversations = [];
+  window.GyanbandhuModules?.reset();
   signedInUser.textContent = "";
   signedInUser.removeAttribute("title");
   appShell.hidden = true;
