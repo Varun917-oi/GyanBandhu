@@ -8,6 +8,7 @@ from core.response_engine import (
     infer_depth,
     resolve_subject,
 )
+from core.student_profile import StudentProfile
 
 
 class ResponseEngineTests(unittest.TestCase):
@@ -55,6 +56,20 @@ class ResponseEngineTests(unittest.TestCase):
         self.assertIn("do not force unrelated answers to fit these goals", prompt)
         self.assertIn("Respond in Hindi", prompt)
         self.assertIn("Do not provide hidden chain-of-thought", prompt)
+
+    def test_prompt_uses_shared_profile_without_claiming_unverified_curriculum(self):
+        student = StudentProfile.from_dict({
+            "student_id": "local-student-id", "class_level": "Class 9", "board": "CBSE",
+            "academic_session": "2025-2026", "stream": "Science",
+            "subjects": ["Mathematics", "Biology"],
+            "learning_preferences": "Use simple worked examples",
+        })
+        prompt = build_system_prompt("Explain cells", ResponseProfile(student_profile=student))
+        self.assertIn("Class 9", prompt)
+        self.assertIn("2025-2026", prompt)
+        self.assertIn("Mathematics, Biology", prompt)
+        self.assertIn("Do not claim exact syllabus alignment", prompt)
+        self.assertNotIn("local-student-id", prompt)
 
 
 if __name__ == "__main__":

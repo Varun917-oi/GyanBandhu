@@ -13,9 +13,17 @@ const googleSignInButton = document.querySelector("#googleSignInButton");
 const learnerProfileScreen = document.querySelector("#learnerProfileScreen");
 const learnerProfileForm = document.querySelector("#learnerProfileForm");
 const educationLevelInput = document.querySelector("#educationLevelInput");
+const studentDisplayNameInput = document.querySelector("#studentDisplayNameInput");
+const educationBoardInput = document.querySelector("#educationBoardInput");
+const academicSessionInput = document.querySelector("#academicSessionInput");
+const streamInput = document.querySelector("#streamInput");
+const subjectsInput = document.querySelector("#subjectsInput");
+const preferredLanguageInput = document.querySelector("#preferredLanguageInput");
+const learningPreferencesInput = document.querySelector("#learningPreferencesInput");
 const learnerGoalsInput = document.querySelector("#learnerGoalsInput");
 const learnerProfileMessage = document.querySelector("#learnerProfileMessage");
 const learnerProfileTitle = document.querySelector("#learnerProfileTitle");
+const profileAdvancedFields = document.querySelector("#profileAdvancedFields");
 const saveLearnerProfileButton = document.querySelector("#saveLearnerProfile");
 const cancelLearnerProfileButton = document.querySelector("#cancelLearnerProfile");
 const learnerProfileSummary = document.querySelector("#learnerProfileSummary");
@@ -100,20 +108,62 @@ function learnerProfileStorageKey(userId) {
   return `${LEARNER_PROFILE_KEY}.${encodeURIComponent(userId)}`;
 }
 
+function newStudentId() {
+  if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
+    const random = Math.floor(Math.random() * 16);
+    return (char === "x" ? random : (random & 3) | 8).toString(16);
+  });
+}
+
+function normalizeStudentProfile(parsed, user = null) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("The saved learning profile has an invalid format.");
+  }
+  const educationLevel = parsed.class_level ?? parsed.education_level;
+  const goals = parsed.goals;
+  if (typeof educationLevel !== "string" || !educationLevel.trim() || educationLevel.length > 40 ||
+      typeof goals !== "string" || !goals.trim() || goals.length > 500) {
+    throw new Error("The saved learning profile has an invalid format.");
+  }
+  const subjects = parsed.subjects ?? [];
+  if (!Array.isArray(subjects) || subjects.length > 25 || subjects.some((subject) =>
+    typeof subject !== "string" || !subject.trim() || subject.length > 80)) {
+    throw new Error("The saved subject list has an invalid format.");
+  }
+  const list = (value) => Array.isArray(value) ? value : [];
+  const textField = (value, limit, fallback = "") =>
+    typeof value === "string" && value.length <= limit ? value.trim() : fallback;
+  return {
+    schema_version: 2,
+    student_id: textField(parsed.student_id, 64) || newStudentId(),
+    display_name: textField(parsed.display_name, 80, user?.name || ""),
+    class_level: educationLevel.trim(),
+    education_level: educationLevel.trim(),
+    board: textField(parsed.board, 80),
+    academic_session: textField(parsed.academic_session, 20),
+    stream: textField(parsed.stream, 60),
+    subjects: [...new Set(subjects.map((subject) => subject.trim()))],
+    preferred_language: ["Auto", "English", "Hindi"].includes(parsed.preferred_language)
+      ? parsed.preferred_language : "Auto",
+    learning_preferences: textField(parsed.learning_preferences, 500),
+    goals: goals.trim(),
+    // These stay empty until a real app module records measured learner activity.
+    assessment_history: list(parsed.assessment_history),
+    topic_mastery: list(parsed.topic_mastery),
+    revision_requirements: list(parsed.revision_requirements),
+  };
+}
+
 function loadLearnerProfile(userId) {
   const stored = localStorage.getItem(learnerProfileStorageKey(userId));
   if (!stored) return null;
-  const parsed = JSON.parse(stored);
-  if (!parsed || typeof parsed.education_level !== "string" ||
-      typeof parsed.goals !== "string" || !parsed.education_level.trim() ||
-      parsed.education_level.length > 40 || !parsed.goals.trim() ||
-      parsed.goals.length > 500) {
-    throw new Error("The saved learning profile has an invalid format.");
-  }
-  return {
-    education_level: parsed.education_level.trim(),
-    goals: parsed.goals.trim(),
-  };
+  const profile = normalizeStudentProfile(
+    JSON.parse(stored), activeUser?.id === userId ? activeUser : null,
+  );
+  // Migrate the previous two-field onboarding profile once and keep its student ID stable.
+  localStorage.setItem(learnerProfileStorageKey(userId), JSON.stringify(profile));
+  return profile;
 }
 
 function loadConversations(userId) {
@@ -364,8 +414,7 @@ async function requestAnswer(conversation, historyOverride = null, promptOverrid
       profile: {
         subject: subjectInput.value,
         depth: depthInput.value,
-        education_level: activeLearnerProfile.education_level,
-        goals: activeLearnerProfile.goals,
+        ...activeLearnerProfile,
       },
     }),
   });
@@ -479,10 +528,18 @@ function setLearnerProfileMessage(message, isError = false) {
 
 function showLearnerProfileScreen({ editing = false, message = "" } = {}) {
   editingLearnerProfile = editing;
+  profileAdvancedFields.open = editing;
   learnerProfileTitle.textContent = editing
     ? "Update your learning profile"
     : "Get a tutor that fits you";
   educationLevelInput.value = activeLearnerProfile?.education_level || "";
+  studentDisplayNameInput.value = activeLearnerProfile?.display_name || activeUser?.name || "";
+  educationBoardInput.value = activeLearnerProfile?.board || "";
+  academicSessionInput.value = activeLearnerProfile?.academic_session || "";
+  streamInput.value = activeLearnerProfile?.stream || "";
+  subjectsInput.value = (activeLearnerProfile?.subjects || []).join(", ");
+  preferredLanguageInput.value = activeLearnerProfile?.preferred_language || "Auto";
+  learningPreferencesInput.value = activeLearnerProfile?.learning_preferences || "";
   learnerGoalsInput.value = activeLearnerProfile?.goals || "";
   saveLearnerProfileButton.textContent = editing ? "Save changes" : "Save and continue";
   cancelLearnerProfileButton.hidden = !editing;
@@ -495,8 +552,15 @@ function showLearnerProfileScreen({ editing = false, message = "" } = {}) {
 
 function updateLearnerProfileSummary() {
   if (!activeLearnerProfile) return;
-  learnerProfileSummary.textContent =
-    `Study level: ${activeLearnerProfile.education_level}. Goals: ${activeLearnerProfile.goals}`;
+  const summary = [
+    `Study level: ${activeLearnerProfile.education_level}`,
+    activeLearnerProfile.board && `Board: ${activeLearnerProfile.board}`,
+    activeLearnerProfile.academic_session && `Session: ${activeLearnerProfile.academic_session}`,
+    activeLearnerProfile.stream && `Stream: ${activeLearnerProfile.stream}`,
+    activeLearnerProfile.subjects.length && `Subjects: ${activeLearnerProfile.subjects.join(", ")}`,
+    `Goals: ${activeLearnerProfile.goals}`,
+  ].filter(Boolean);
+  learnerProfileSummary.textContent = summary.join(" · ");
 }
 
 function openAuthenticatedWorkspace() {
@@ -539,7 +603,26 @@ function saveLearnerProfile(event) {
     learnerGoalsInput.focus();
     return;
   }
-  const profile = { education_level: educationLevel, goals };
+  const subjectList = subjectsInput.value.split(",").map((subject) => subject.trim()).filter(Boolean);
+  if (subjectList.length > 25 || subjectList.some((subject) => subject.length > 80)) {
+    setLearnerProfileMessage("Enter up to 25 subjects, with no more than 80 characters each.", true);
+    subjectsInput.focus();
+    return;
+  }
+  const profile = normalizeStudentProfile({
+    ...activeLearnerProfile,
+    student_id: activeLearnerProfile?.student_id || newStudentId(),
+    display_name: studentDisplayNameInput.value.trim(),
+    class_level: educationLevel,
+    education_level: educationLevel,
+    board: educationBoardInput.value,
+    academic_session: academicSessionInput.value,
+    stream: streamInput.value,
+    subjects: subjectList,
+    preferred_language: preferredLanguageInput.value,
+    learning_preferences: learningPreferencesInput.value,
+    goals,
+  }, activeUser);
   try {
     localStorage.setItem(learnerProfileStorageKey(activeUser.id), JSON.stringify(profile));
   } catch (error) {

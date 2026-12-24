@@ -19,6 +19,8 @@ from core.response_engine import (
     SUBJECT_OPTIONS,
     ResponseProfile,
 )
+from core.curriculum import CurriculumCatalog
+from core.student_profile import ProfileValidationError, StudentProfile
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024
@@ -33,6 +35,7 @@ RATE_LIMIT_WINDOW_SECONDS = 60
 
 _rate_lock = threading.Lock()
 _request_times: dict[str, deque[float]] = {}
+_curriculum_catalog = CurriculumCatalog()
 
 
 class GoogleAuthConfigurationError(Exception):
@@ -155,23 +158,41 @@ def _validate_payload(payload: Any) -> tuple[str, list[dict[str, str]], Response
         return "Profile must be a JSON object."
     subject = profile.get("subject", "Auto Detect")
     depth = profile.get("depth", "Standard")
-    education_level = profile.get("education_level", "")
-    goals = profile.get("goals", "")
     if subject not in SUBJECT_OPTIONS:
         return "Select a valid subject."
     if depth not in DEPTH_OPTIONS:
         return "Select a valid answer depth."
-    if not isinstance(education_level, str) or len(education_level) > 40:
-        return "Study level must be text no longer than 40 characters."
-    if not isinstance(goals, str) or len(goals) > 500:
-        return "Learning goals must be text no longer than 500 characters."
+    try:
+        student = StudentProfile.from_dict(profile)
+    except ProfileValidationError as error:
+        return str(error)
+    preferred_language = student.preferred_language
+    if preferred_language not in ("Auto", "English", "Hindi"):
+        return "Select Auto, English, or Hindi as the preferred language."
+    board = student.board if student.board in ("General", "CBSE", "ICSE", "Other") else "General"
 
     return prompt, validated_history, ResponseProfile(
         subject=subject,
         depth=depth,
-        education_level=education_level.strip(),
-        goals=goals.strip(),
+        education_level=student.class_level,
+        goals=student.goals,
+        board=board,
+        language=preferred_language,
+        student_profile=student,
     )
+
+
+@app.get("/api/curriculum")
+def curriculum_options():
+    """Expose the catalog contract and explicitly report missing official syllabus data."""
+    board = request.args.get("board", "")
+    session = request.args.get("academic_session", "")
+    class_level = request.args.get("class_level", "")
+    if any(len(value) > limit for value, limit in ((board, 80), (session, 20), (class_level, 40))):
+        return jsonify(error="Curriculum selection is too long."), 400
+    if board or session or class_level:
+        return jsonify(_curriculum_catalog.describe(board, session, class_level).to_dict())
+    return jsonify(_curriculum_catalog.options())
 
 
 @app.after_request

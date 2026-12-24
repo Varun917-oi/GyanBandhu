@@ -1,5 +1,6 @@
 """Main window, chat, settings, and persistent conversation history."""
 import logging
+import uuid
 from datetime import date, timedelta
 from PySide6.QtCore import Qt, QSettings, QThread, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout,
@@ -65,6 +66,8 @@ class MainWindow(QMainWindow):
         self.resize(1280, 800)
         self.setMinimumSize(980, 650)
         self.store = QSettings("GYANBANDHU", "Desktop")
+        if not self.setting("student_id", ""):
+            self.store.setValue("student_id", str(uuid.uuid4()))
         self.db = ConversationManager()
         self.conversation_id = self.db.create()
         self.worker = None
@@ -241,6 +244,18 @@ class MainWindow(QMainWindow):
         self.board_input = self._make_combo("board", BOARD_OPTIONS, "General")
         self.language_input = self._make_combo("language", LANGUAGE_OPTIONS, "Auto")
         self.difficulty_input = self._make_combo("difficulty", DIFFICULTY_OPTIONS, "Auto")
+        self.display_name_input = QLineEdit(str(self.setting("display_name", "")))
+        self.display_name_input.setMaxLength(80); self.display_name_input.setPlaceholderText("Optional display name")
+        self.academic_session_input = QLineEdit(str(self.setting("academic_session", "")))
+        self.academic_session_input.setMaxLength(20); self.academic_session_input.setPlaceholderText("Optional academic session")
+        self.stream_input = QLineEdit(str(self.setting("stream", "")))
+        self.stream_input.setMaxLength(60); self.stream_input.setPlaceholderText("Optional stream")
+        self.profile_subjects_input = QLineEdit(str(self.setting("profile_subjects", "")))
+        self.profile_subjects_input.setPlaceholderText("Learner-selected subjects, separated by commas")
+        self.profile_preferences_input = QLineEdit(str(self.setting("learning_preferences", "")))
+        self.profile_preferences_input.setMaxLength(500); self.profile_preferences_input.setPlaceholderText("Optional learning preferences")
+        self.goals_input = QLineEdit(str(self.setting("goals", "")))
+        self.goals_input.setMaxLength(500); self.goals_input.setPlaceholderText("Optional academic or future goals")
         self.subject_input.currentTextChanged.connect(self.chat_subject_input.setCurrentText)
         self.depth_input.currentTextChanged.connect(self.chat_depth_input.setCurrentText)
         self.exam_mode_input = QCheckBox("Exam mode")
@@ -250,13 +265,17 @@ class MainWindow(QMainWindow):
             (1, "Exam marks", self.marks_input, "Class / level", self.level_input),
             (2, "Board", self.board_input, "Language", self.language_input),
             (3, "Difficulty", self.difficulty_input, "", self.exam_mode_input),
+            (4, "Display name", self.display_name_input, "Academic session", self.academic_session_input),
+            (5, "Stream", self.stream_input, "Subjects", self.profile_subjects_input),
+            (6, "Learning preferences", self.profile_preferences_input, "", None),
+            (7, "Academic goals", self.goals_input, "", None),
         ):
             preferences.addWidget(QLabel(left_label), row_index, 0)
             preferences.addWidget(left_control, row_index, 1)
-            if right_label:
+            if right_label and right_control is not None:
                 preferences.addWidget(QLabel(right_label), row_index, 2)
                 preferences.addWidget(right_control, row_index, 3)
-            else:
+            elif right_control is not None:
                 preferences.addWidget(right_control, row_index, 2, 1, 2)
         form.addLayout(preferences)
         buttons = QHBoxLayout()
@@ -264,7 +283,8 @@ class MainWindow(QMainWindow):
         test = QPushButton("Test connection"); test.setObjectName("actionButton"); test.clicked.connect(self.test_connection); buttons.addWidget(test)
         reset = QPushButton("Reset configuration"); reset.clicked.connect(self.reset_settings); buttons.addWidget(reset); buttons.addStretch(1); form.addLayout(buttons)
         self.settings_result = QLabel("API keys are never written to the application log."); self.settings_result.setObjectName("hint"); form.addWidget(self.settings_result)
-        layout.addWidget(panel); layout.addStretch(1); return page
+        scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(panel); layout.addWidget(scroll, 1); return page
 
     def _make_combo(self, key, options, default):
         combo = QComboBox(); combo.addItems(options)
@@ -285,15 +305,32 @@ class MainWindow(QMainWindow):
         return self.store.value(key, default)
 
     def response_profile(self):
+        from core.student_profile import StudentProfile
+        subjects = tuple(dict.fromkeys(
+            item.strip() for item in self.profile_subjects_input.text().split(",") if item.strip()
+        ))[:25]
+        student = StudentProfile.from_dict({
+            "student_id": str(self.setting("student_id", "")),
+            "display_name": self.display_name_input.text().strip(),
+            "class_level": self.level_input.text().strip(),
+            "board": "" if self.board_input.currentText() == "General" else self.board_input.currentText(),
+            "academic_session": self.academic_session_input.text().strip(),
+            "stream": self.stream_input.text().strip(),
+            "subjects": list(subjects),
+            "preferred_language": self.language_input.currentText(),
+            "learning_preferences": self.profile_preferences_input.text().strip(),
+            "goals": self.goals_input.text().strip(),
+        })
         return ResponseProfile(
             subject=self.subject_input.currentText(),
             depth=self.depth_input.currentText(),
             marks=self.marks_input.currentText(),
-            education_level=self.level_input.text().strip(),
+            education_level=student.class_level,
             board=self.board_input.currentText(),
             language=self.language_input.currentText(),
             difficulty=self.difficulty_input.currentText(),
             exam_mode=self.exam_mode_input.isChecked(),
+            student_profile=student,
         )
 
     def client(self):
@@ -464,6 +501,12 @@ class MainWindow(QMainWindow):
         self.store.setValue("response_depth", self.depth_input.currentText())
         self.store.setValue("exam_marks", self.marks_input.currentText())
         self.store.setValue("education_level", self.level_input.text().strip())
+        self.store.setValue("display_name", self.display_name_input.text().strip())
+        self.store.setValue("academic_session", self.academic_session_input.text().strip())
+        self.store.setValue("stream", self.stream_input.text().strip())
+        self.store.setValue("profile_subjects", self.profile_subjects_input.text().strip())
+        self.store.setValue("learning_preferences", self.profile_preferences_input.text().strip())
+        self.store.setValue("goals", self.goals_input.text().strip())
         self.store.setValue("board", self.board_input.currentText())
         self.store.setValue("language", self.language_input.currentText())
         self.store.setValue("difficulty", self.difficulty_input.currentText())
@@ -475,11 +518,15 @@ class MainWindow(QMainWindow):
     def reset_settings(self):
         for key in ("api_key", "model", "temperature", "max_tokens", "subject",
                     "response_depth", "exam_marks", "education_level", "board",
-                    "language", "difficulty", "exam_mode"):
+                    "language", "difficulty", "exam_mode", "display_name",
+                    "academic_session", "stream", "profile_subjects", "learning_preferences", "goals"):
             self.store.remove(key)
         self.key_input.clear(); self.model_input.setText("openai/gpt-4o-mini"); self.temperature.setValue(.7); self.max_tokens.setValue(1200)
         self.subject_input.setCurrentText("Auto Detect"); self.depth_input.setCurrentText("Standard")
         self.marks_input.setCurrentText("Auto"); self.level_input.clear(); self.board_input.setCurrentText("General")
+        self.display_name_input.clear(); self.academic_session_input.clear(); self.stream_input.clear()
+        self.profile_subjects_input.clear(); self.profile_preferences_input.clear()
+        self.goals_input.clear()
         self.language_input.setCurrentText("Auto"); self.difficulty_input.setCurrentText("Auto")
         self.exam_mode_input.setChecked(False)
         self.settings_result.setText("Local settings reset. Environment variables remain available."); self.refresh_status()

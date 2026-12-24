@@ -32,10 +32,31 @@
       <p class="login-copy">Tell us where you are in your studies and what you are working toward. Your answers help shape explanations, examples, and study suggestions.</p>
       <form id="learnerProfileForm" class="learner-profile-form">
         <label for="educationLevelInput">What class or study level are you in?</label>
-        <input id="educationLevelInput" type="text" maxlength="40" placeholder="For example, Class 10 or first-year college" required>
+        <input id="educationLevelInput" type="text" maxlength="40" list="classLevelOptions" placeholder="For example, Class 10" required>
+        <datalist id="classLevelOptions">
+          <option value="Class 6"><option value="Class 7"><option value="Class 8"><option value="Class 9">
+          <option value="Class 10"><option value="Class 11"><option value="Class 12">
+        </datalist>
+        <details id="profileAdvancedFields" class="profile-advanced-fields">
+          <summary>Optional academic preferences</summary>
+          <label for="studentDisplayNameInput">Name to use in your learning space</label>
+          <input id="studentDisplayNameInput" type="text" maxlength="80" autocomplete="given-name" placeholder="Your display name">
+          <label for="educationBoardInput">Education board or curriculum</label>
+          <input id="educationBoardInput" type="text" maxlength="80" placeholder="CBSE, ICSE, or another curriculum">
+          <label for="academicSessionInput">Academic session</label>
+          <input id="academicSessionInput" type="text" maxlength="20" placeholder="Enter your session as shown by your school">
+          <label for="streamInput">Stream</label>
+          <input id="streamInput" type="text" maxlength="60" placeholder="For example, Science, Commerce, or Humanities">
+          <label for="subjectsInput">Your subjects</label>
+          <input id="subjectsInput" type="text" maxlength="500" placeholder="Enter subjects separated by commas">
+          <label for="preferredLanguageInput">Preferred answer language</label>
+          <select id="preferredLanguageInput"><option>Auto</option><option>English</option><option>Hindi</option></select>
+          <label for="learningPreferencesInput">How do you prefer to learn?</label>
+          <textarea id="learningPreferencesInput" maxlength="500" rows="2" placeholder="For example, short explanations and worked examples"></textarea>
+        </details>
         <label for="learnerGoalsInput">What are your learning or future goals?</label>
         <textarea id="learnerGoalsInput" maxlength="500" rows="4" placeholder="For example, prepare for NEET, become a teacher, or strengthen my math basics. Still exploring is fine." required></textarea>
-        <p class="learner-profile-note">Saved in this browser for your Google account and sent with your questions to personalize answers.</p>
+        <p class="learner-profile-note">Saved in this browser for your Google account and sent with your questions to personalize answers. Curriculum details are learner-selected; exact chapter alignment is unavailable until official syllabus data is added.</p>
         <p id="learnerProfileMessage" class="login-message" role="status"></p>
         <div class="learner-profile-actions">
           <button id="cancelLearnerProfile" class="secondary-button" type="button" hidden>Cancel</button>
@@ -128,6 +149,7 @@
           <p class="eyebrow">YOUR LEARNING PROFILE</p>
           <h3>Personalize your tutor</h3>
           <p id="learnerProfileSummary" class="settings-copy learner-profile-summary"></p>
+          <p class="settings-copy">Your board and session are saved as preferences. Official syllabus chapters are not loaded yet, so the tutor will not claim exact curriculum coverage.</p>
           <button id="editLearnerProfile" class="secondary-button" type="button">Edit learner profile</button>
         </div>
       </section>

@@ -24,6 +24,16 @@ class WebServerTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"google_client_id": "public-client-id"})
 
+    def test_curriculum_catalog_reports_supported_classes_and_missing_syllabus_data(self):
+        options = self.client.get("/api/curriculum").get_json()
+        self.assertEqual(options["class_levels"], [f"Class {level}" for level in range(6, 13)])
+        self.assertFalse(options["syllabus_data_available"])
+        detail = self.client.get(
+            "/api/curriculum?board=CBSE&academic_session=2026-2027&class_level=Class%2010"
+        ).get_json()
+        self.assertEqual(detail["chapters"], [])
+        self.assertEqual(detail["syllabus_status"], "not_loaded")
+
     def test_google_sign_in_returns_only_a_verified_profile(self):
         claims = {
             "sub": "google-user-123",
@@ -108,6 +118,10 @@ class WebServerTests(unittest.TestCase):
                 "depth": "Detailed",
                 "education_level": "Class 10",
                 "goals": "Become a software engineer",
+                "student_id": "student-local-1",
+                "board": "CBSE",
+                "academic_session": "2025-2026",
+                "subjects": ["Mathematics", "Physics"],
             },
         }
         answer = "# Answer\n\n- **First point**"
@@ -138,6 +152,8 @@ class WebServerTests(unittest.TestCase):
         self.assertEqual(profile.depth, "Detailed")
         self.assertEqual(profile.education_level, "Class 10")
         self.assertEqual(profile.goals, "Become a software engineer")
+        self.assertEqual(profile.student_profile.student_id, "student-local-1")
+        self.assertEqual(profile.student_profile.subjects, ("Mathematics", "Physics"))
 
     def test_chat_rejects_oversized_learner_profile_fields(self):
         for field, value in (("education_level", "x" * 41), ("goals", "x" * 501)):
