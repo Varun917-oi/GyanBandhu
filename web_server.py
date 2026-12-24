@@ -155,12 +155,23 @@ def _validate_payload(payload: Any) -> tuple[str, list[dict[str, str]], Response
         return "Profile must be a JSON object."
     subject = profile.get("subject", "Auto Detect")
     depth = profile.get("depth", "Standard")
+    education_level = profile.get("education_level", "")
+    goals = profile.get("goals", "")
     if subject not in SUBJECT_OPTIONS:
         return "Select a valid subject."
     if depth not in DEPTH_OPTIONS:
         return "Select a valid answer depth."
+    if not isinstance(education_level, str) or len(education_level) > 40:
+        return "Study level must be text no longer than 40 characters."
+    if not isinstance(goals, str) or len(goals) > 500:
+        return "Learning goals must be text no longer than 500 characters."
 
-    return prompt, validated_history, ResponseProfile(subject=subject, depth=depth)
+    return prompt, validated_history, ResponseProfile(
+        subject=subject,
+        depth=depth,
+        education_level=education_level.strip(),
+        goals=goals.strip(),
+    )
 
 
 @app.after_request

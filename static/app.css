@@ -28,7 +28,7 @@ body {
 button, input, textarea, select { font: inherit; }
 button { color: inherit; }
 
-.login-screen { display: grid; min-height: 100%; place-items: center; padding: 24px; }
+.login-screen { display: grid; height: 100%; min-height: 100%; place-items: center; padding: 24px; overflow-y: auto; overscroll-behavior: contain; }
 .login-card { width: min(100%, 430px); padding: 32px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); box-shadow: 0 18px 55px #050b1744; }
 .login-card .brand { margin-bottom: 30px; }
 .login-card h1 { margin: 0 0 10px; font-size: 23px; font-weight: 650; }
@@ -36,6 +36,15 @@ button { color: inherit; }
 .google-sign-in-button { display: flex; justify-content: center; min-height: 44px; margin: 24px 0 8px; }
 .login-message { min-height: 20px; margin: 12px 0 0; color: #a5b7e8; text-align: center; font-size: 12px; }
 .login-message.error { color: #f09ba0; }
+.learner-profile-card { width: min(100%, 520px); }
+.learner-profile-form { display: flex; flex-direction: column; gap: 10px; margin-top: 22px; }
+.learner-profile-form label { margin-top: 4px; color: #c7d1e2; font-size: 12px; font-weight: 600; }
+.learner-profile-form input, .learner-profile-form textarea { width: 100%; padding: 11px 12px; border: 1px solid #35435a; border-radius: 9px; outline: 0; background: #101a2a; color: var(--text); }
+.learner-profile-form textarea { min-height: 100px; resize: vertical; line-height: 1.5; }
+.learner-profile-form input:focus, .learner-profile-form textarea:focus { border-color: #5874ba; }
+.learner-profile-note { margin: 2px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.learner-profile-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 4px; }
+.learner-profile-footer { margin-top: 12px; text-align: center; }
 
 .shell {
   display: grid;
@@ -192,10 +201,12 @@ button { color: inherit; }
 .send-button:disabled { cursor: wait; opacity: .55; }
 .disclaimer { margin: 9px 0 1px; color: #77849a; text-align: center; font-size: 10px; }
 
-.settings-view { flex: 1; padding: 45px 12px; }
+.settings-view { flex: 1; padding: 45px 12px; overflow-y: auto; overscroll-behavior: contain; }
 .settings-card { width: min(100%, 570px); margin: 0 auto; padding: 27px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
+.settings-card + .settings-card { margin-top: 18px; }
 .settings-card h3 { margin: 6px 0 9px; font-size: 22px; }
 .settings-copy { color: #9ba8bd; font-size: 13px; line-height: 1.6; }
+.learner-profile-summary { overflow-wrap: anywhere; }
 .settings-card form { display: flex; flex-direction: column; gap: 9px; margin-top: 22px; }
 .settings-card label { margin-top: 7px; color: #c7d1e2; font-size: 12px; font-weight: 600; }
 .settings-card input { width: 100%; padding: 11px 12px; border: 1px solid #35435a; border-radius: 9px; outline: 0; background: #101a2a; color: var(--text); }
@@ -246,4 +257,5 @@ button { color: inherit; }
   .composer select { max-width: 145px; }
   .settings-view { padding: 25px 0; }
   .settings-card { padding: 20px; }
+  .learner-profile-card { padding: 24px; }
 }

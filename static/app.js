@@ -4,11 +4,21 @@ const STATUS_URL = `${API_BASE_URL}/api/status`;
 const AUTH_CONFIG_URL = `${API_BASE_URL}/api/auth/config`;
 const AUTH_VERIFY_URL = `${API_BASE_URL}/api/auth/verify`;
 const CONVERSATIONS_KEY = "gyanbandhu.conversations.v1";
+const LEARNER_PROFILE_KEY = "gyanbandhu.learner-profile.v1";
 const GOOGLE_TOKEN_KEY = "gyanbandhu.google.id_token";
 
 const loginScreen = document.querySelector("#loginScreen");
 const loginMessage = document.querySelector("#loginMessage");
 const googleSignInButton = document.querySelector("#googleSignInButton");
+const learnerProfileScreen = document.querySelector("#learnerProfileScreen");
+const learnerProfileForm = document.querySelector("#learnerProfileForm");
+const educationLevelInput = document.querySelector("#educationLevelInput");
+const learnerGoalsInput = document.querySelector("#learnerGoalsInput");
+const learnerProfileMessage = document.querySelector("#learnerProfileMessage");
+const learnerProfileTitle = document.querySelector("#learnerProfileTitle");
+const saveLearnerProfileButton = document.querySelector("#saveLearnerProfile");
+const cancelLearnerProfileButton = document.querySelector("#cancelLearnerProfile");
+const learnerProfileSummary = document.querySelector("#learnerProfileSummary");
 const appShell = document.querySelector("#appShell");
 const conversationList = document.querySelector("#conversationList");
 const conversationSearch = document.querySelector("#conversationSearch");
@@ -31,6 +41,8 @@ const signOutButton = document.querySelector("#signOutButton");
 
 let activeConversation = null;
 let activeUser = null;
+let activeLearnerProfile = null;
+let editingLearnerProfile = false;
 let conversations = [];
 let storageAvailable = true;
 
@@ -82,6 +94,26 @@ function appendSafeMarkdown(parent, html) {
 
 function conversationStorageKey(userId) {
   return `${CONVERSATIONS_KEY}.${encodeURIComponent(userId)}`;
+}
+
+function learnerProfileStorageKey(userId) {
+  return `${LEARNER_PROFILE_KEY}.${encodeURIComponent(userId)}`;
+}
+
+function loadLearnerProfile(userId) {
+  const stored = localStorage.getItem(learnerProfileStorageKey(userId));
+  if (!stored) return null;
+  const parsed = JSON.parse(stored);
+  if (!parsed || typeof parsed.education_level !== "string" ||
+      typeof parsed.goals !== "string" || !parsed.education_level.trim() ||
+      parsed.education_level.length > 40 || !parsed.goals.trim() ||
+      parsed.goals.length > 500) {
+    throw new Error("The saved learning profile has an invalid format.");
+  }
+  return {
+    education_level: parsed.education_level.trim(),
+    goals: parsed.goals.trim(),
+  };
 }
 
 function loadConversations(userId) {
@@ -329,7 +361,12 @@ async function requestAnswer(conversation, historyOverride = null, promptOverrid
     body: JSON.stringify({
       prompt: promptOverride || latestMessage.content,
       history,
-      profile: { subject: subjectInput.value, depth: depthInput.value },
+      profile: {
+        subject: subjectInput.value,
+        depth: depthInput.value,
+        education_level: activeLearnerProfile.education_level,
+        goals: activeLearnerProfile.goals,
+      },
     }),
   });
   const payload = await response.json().catch(() => ({}));
@@ -435,6 +472,90 @@ async function refreshConnection() {
   }
 }
 
+function setLearnerProfileMessage(message, isError = false) {
+  learnerProfileMessage.textContent = message;
+  learnerProfileMessage.classList.toggle("error", isError);
+}
+
+function showLearnerProfileScreen({ editing = false, message = "" } = {}) {
+  editingLearnerProfile = editing;
+  learnerProfileTitle.textContent = editing
+    ? "Update your learning profile"
+    : "Get a tutor that fits you";
+  educationLevelInput.value = activeLearnerProfile?.education_level || "";
+  learnerGoalsInput.value = activeLearnerProfile?.goals || "";
+  saveLearnerProfileButton.textContent = editing ? "Save changes" : "Save and continue";
+  cancelLearnerProfileButton.hidden = !editing;
+  setLearnerProfileMessage(message);
+  loginScreen.hidden = true;
+  appShell.hidden = true;
+  learnerProfileScreen.hidden = false;
+  educationLevelInput.focus();
+}
+
+function updateLearnerProfileSummary() {
+  if (!activeLearnerProfile) return;
+  learnerProfileSummary.textContent =
+    `Study level: ${activeLearnerProfile.education_level}. Goals: ${activeLearnerProfile.goals}`;
+}
+
+function openAuthenticatedWorkspace() {
+  learnerProfileScreen.hidden = true;
+  appShell.hidden = false;
+  storageAvailable = true;
+  try {
+    conversations = loadConversations(activeUser.id);
+  } catch (error) {
+    storageAvailable = false;
+    railNote.textContent = `Saved history could not be loaded. New chats will stay in memory only. ${error.message}`;
+    conversations = [];
+  }
+  conversations.sort((left, right) => right.updated.localeCompare(left.updated));
+  updateLearnerProfileSummary();
+  if (conversations.length) {
+    renderConversations();
+    openConversation(conversations[0].id);
+  } else {
+    createConversation();
+  }
+  refreshConnection();
+}
+
+function saveLearnerProfile(event) {
+  event.preventDefault();
+  if (!activeUser) {
+    setLearnerProfileMessage("Sign in again before saving your profile.", true);
+    return;
+  }
+  const educationLevel = educationLevelInput.value.trim();
+  const goals = learnerGoalsInput.value.trim();
+  if (!educationLevel || educationLevel.length > 40) {
+    setLearnerProfileMessage("Enter a study level using no more than 40 characters.", true);
+    educationLevelInput.focus();
+    return;
+  }
+  if (!goals || goals.length > 500) {
+    setLearnerProfileMessage("Enter your goals using no more than 500 characters.", true);
+    learnerGoalsInput.focus();
+    return;
+  }
+  const profile = { education_level: educationLevel, goals };
+  try {
+    localStorage.setItem(learnerProfileStorageKey(activeUser.id), JSON.stringify(profile));
+  } catch (error) {
+    setLearnerProfileMessage(`Your profile could not be saved in this browser. ${error.message}`, true);
+    return;
+  }
+  activeLearnerProfile = profile;
+  learnerProfileScreen.hidden = true;
+  if (editingLearnerProfile) {
+    appShell.hidden = false;
+    updateLearnerProfileSummary();
+  } else {
+    openAuthenticatedWorkspace();
+  }
+}
+
 function setLoginMessage(message, isError = false) {
   loginMessage.textContent = message;
   loginMessage.classList.toggle("error", isError);
@@ -484,24 +605,21 @@ function activateUser(user, credential) {
   activeUser = user;
   signedInUser.textContent = user.name;
   signedInUser.title = user.email;
-  loginScreen.hidden = true;
-  appShell.hidden = false;
-  storageAvailable = true;
   try {
-    conversations = loadConversations(user.id);
+    activeLearnerProfile = loadLearnerProfile(user.id);
   } catch (error) {
-    storageAvailable = false;
-    railNote.textContent = `Saved history could not be loaded. New chats will stay in memory only. ${error.message}`;
-    conversations = [];
+    activeLearnerProfile = null;
+    showLearnerProfileScreen({
+      message: `Your saved learning profile could not be loaded. Please enter it again. ${error.message}`,
+    });
+    return;
   }
-  conversations.sort((left, right) => right.updated.localeCompare(left.updated));
-  if (conversations.length) {
-    renderConversations();
-    openConversation(conversations[0].id);
-  } else {
-    createConversation();
+  if (!activeLearnerProfile) {
+    showLearnerProfileScreen();
+    return;
   }
-  refreshConnection();
+  loginScreen.hidden = true;
+  openAuthenticatedWorkspace();
 }
 
 async function handleGoogleCredential(response) {
@@ -564,14 +682,27 @@ function signOut(message) {
   sessionStorage.removeItem(GOOGLE_TOKEN_KEY);
   if (window.google?.accounts?.id) window.google.accounts.id.disableAutoSelect();
   activeUser = null;
+  activeLearnerProfile = null;
   activeConversation = null;
   conversations = [];
   signedInUser.textContent = "";
   signedInUser.removeAttribute("title");
   appShell.hidden = true;
+  learnerProfileScreen.hidden = true;
   loginScreen.hidden = false;
   setLoginMessage(message);
 }
+
+learnerProfileForm.addEventListener("submit", saveLearnerProfile);
+cancelLearnerProfileButton.addEventListener("click", () => {
+  if (!editingLearnerProfile) return;
+  learnerProfileScreen.hidden = true;
+  appShell.hidden = false;
+});
+document.querySelector("#profileSignOutButton").addEventListener("click", () => signOut("You have signed out."));
+document.querySelector("#editLearnerProfile").addEventListener("click", () => {
+  showLearnerProfileScreen({ editing: true });
+});
 
 function start() {
   setConnection(false);

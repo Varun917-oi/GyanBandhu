@@ -44,12 +44,15 @@ class ResponseEngineTests(unittest.TestCase):
                 subject="Mathematics", depth="Detailed", marks="5",
                 education_level="Class 10", board="CBSE", language="Hindi",
                 difficulty="Beginner", exam_mode=True,
+                goals="Become a software engineer",
             ),
         )
         self.assertIn("Detected or selected subject: Mathematics", prompt)
         self.assertIn("Response depth: Detailed", prompt)
         self.assertIn("approximately 5 marks", prompt)
         self.assertIn("Class 10", prompt)
+        self.assertIn("Become a software engineer", prompt)
+        self.assertIn("do not force unrelated answers to fit these goals", prompt)
         self.assertIn("Respond in Hindi", prompt)
         self.assertIn("Do not provide hidden chain-of-thought", prompt)
 

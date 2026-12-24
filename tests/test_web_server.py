@@ -103,7 +103,12 @@ class WebServerTests(unittest.TestCase):
         body = {
             "prompt": "What is 2 + 2?",
             "history": [{"role": "user", "content": "Previous question"}],
-            "profile": {"subject": "Mathematics", "depth": "Detailed"},
+            "profile": {
+                "subject": "Mathematics",
+                "depth": "Detailed",
+                "education_level": "Class 10",
+                "goals": "Become a software engineer",
+            },
         }
         answer = "# Answer\n\n- **First point**"
         with (
@@ -131,6 +136,44 @@ class WebServerTests(unittest.TestCase):
         self.assertEqual(question, body["prompt"])
         self.assertEqual(profile.subject, "Mathematics")
         self.assertEqual(profile.depth, "Detailed")
+        self.assertEqual(profile.education_level, "Class 10")
+        self.assertEqual(profile.goals, "Become a software engineer")
+
+    def test_chat_rejects_oversized_learner_profile_fields(self):
+        for field, value in (("education_level", "x" * 41), ("goals", "x" * 501)):
+            with self.subTest(field=field):
+                body = {"prompt": "Question", "profile": {field: value}}
+                with (
+                    patch.dict(os.environ, {"OPENROUTER_API_KEY": "server-secret"}),
+                    patch.object(web_server, "_verify_google_credential", return_value={}),
+                ):
+                    response = self.client.post(
+                        "/api/chat",
+                        json=body,
+                        headers={"Authorization": "Bearer signed-id-token"},
+                    )
+                self.assertEqual(response.status_code, 400)
+
+    def test_chat_accepts_maximum_learner_profile_lengths(self):
+        body = {
+            "prompt": "Question",
+            "profile": {"education_level": "x" * 40, "goals": "y" * 500},
+        }
+        with (
+            patch.dict(os.environ, {"OPENROUTER_API_KEY": "server-secret"}),
+            patch.object(web_server, "OpenRouterClient") as client_class,
+            patch.object(web_server, "_verify_google_credential", return_value={}),
+        ):
+            client_class.return_value.reply.return_value = "Answer"
+            response = self.client.post(
+                "/api/chat",
+                json=body,
+                headers={"Authorization": "Bearer signed-id-token"},
+            )
+        self.assertEqual(response.status_code, 200)
+        profile = client_class.return_value.reply.call_args.args[2]
+        self.assertEqual(len(profile.education_level), 40)
+        self.assertEqual(len(profile.goals), 500)
 
     def test_render_formats_saved_markdown_and_sanitizes_html(self):
         response = self.client.post(

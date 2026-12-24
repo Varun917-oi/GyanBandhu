@@ -24,6 +24,30 @@
     </div>
   </section>
 
+  <section id="learnerProfileScreen" class="login-screen" aria-labelledby="learnerProfileTitle" hidden>
+    <div class="login-card learner-profile-card">
+      <a class="brand" href="./" aria-label="GYANBANDHU home"><span>✦</span> GYANBANDHU</a>
+      <p class="eyebrow">YOUR LEARNING PROFILE</p>
+      <h1 id="learnerProfileTitle">Get a tutor that fits you</h1>
+      <p class="login-copy">Tell us where you are in your studies and what you are working toward. Your answers help shape explanations, examples, and study suggestions.</p>
+      <form id="learnerProfileForm" class="learner-profile-form">
+        <label for="educationLevelInput">What class or study level are you in?</label>
+        <input id="educationLevelInput" type="text" maxlength="40" placeholder="For example, Class 10 or first-year college" required>
+        <label for="learnerGoalsInput">What are your learning or future goals?</label>
+        <textarea id="learnerGoalsInput" maxlength="500" rows="4" placeholder="For example, prepare for NEET, become a teacher, or strengthen my math basics. Still exploring is fine." required></textarea>
+        <p class="learner-profile-note">Saved in this browser for your Google account and sent with your questions to personalize answers.</p>
+        <p id="learnerProfileMessage" class="login-message" role="status"></p>
+        <div class="learner-profile-actions">
+          <button id="cancelLearnerProfile" class="secondary-button" type="button" hidden>Cancel</button>
+          <button id="saveLearnerProfile" class="primary-button" type="submit">Save and continue</button>
+        </div>
+      </form>
+      <div class="learner-profile-footer">
+        <button id="profileSignOutButton" class="secondary-button" type="button">Sign out</button>
+      </div>
+    </div>
+  </section>
+
   <div id="appShell" class="shell" hidden>
     <nav class="primary-nav" aria-label="Main navigation">
       <a class="brand" href="./" aria-label="GYANBANDHU home"><span>✦</span> GYANBANDHU</a>
@@ -97,8 +121,14 @@
         <div class="settings-card">
           <p class="eyebrow">SHARED AI SERVICE</p>
           <h3>AI connection</h3>
-          <p class="settings-copy">The AI connection is managed by GYANBANDHU. You do not need to provide an API key. Your recent messages are sent to the AI service to generate replies; chat history stays in this browser.</p>
+          <p class="settings-copy">The AI connection is managed by GYANBANDHU. You do not need to provide an API key. Your learning profile and recent messages are sent to the AI service to generate replies; chat history stays in this browser.</p>
           <p id="settingsMessage" class="settings-message" role="status">Checking AI service…</p>
+        </div>
+        <div class="settings-card learner-profile-settings">
+          <p class="eyebrow">YOUR LEARNING PROFILE</p>
+          <h3>Personalize your tutor</h3>
+          <p id="learnerProfileSummary" class="settings-copy learner-profile-summary"></p>
+          <button id="editLearnerProfile" class="secondary-button" type="button">Edit learner profile</button>
         </div>
       </section>
     </main>
