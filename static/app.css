@@ -28,6 +28,15 @@ body {
 button, input, textarea, select { font: inherit; }
 button { color: inherit; }
 
+.login-screen { display: grid; min-height: 100%; place-items: center; padding: 24px; }
+.login-card { width: min(100%, 430px); padding: 32px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); box-shadow: 0 18px 55px #050b1744; }
+.login-card .brand { margin-bottom: 30px; }
+.login-card h1 { margin: 0 0 10px; font-size: 23px; font-weight: 650; }
+.login-copy { margin: 0; color: #9ba8bd; font-size: 13px; line-height: 1.6; }
+.google-sign-in-button { display: flex; justify-content: center; min-height: 44px; margin: 24px 0 8px; }
+.login-message { min-height: 20px; margin: 12px 0 0; color: #a5b7e8; text-align: center; font-size: 12px; }
+.login-message.error { color: #f09ba0; }
+
 .shell {
   display: grid;
   grid-template-columns: 220px 270px minmax(0, 1fr);
@@ -133,6 +142,10 @@ button { color: inherit; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 88px; border-bottom: 1px solid #202c40; }
 .eyebrow { margin: 0 0 5px; color: #8492ac; font-size: 9px; font-weight: 700; letter-spacing: .16em; }
 .topbar h2 { margin: 0; font-size: 21px; font-weight: 650; }
+.header-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.account-chip { max-width: 180px; overflow: hidden; color: #aebbd0; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.sign-out-button { padding: 8px 10px; border: 1px solid #33415a; border-radius: 9px; background: #1a273b; color: #b9c6dc; cursor: pointer; font-size: 11px; }
+.sign-out-button:hover { border-color: var(--blue); color: var(--text); }
 .profile-chip { display: inline-flex; align-items: center; gap: 8px; padding: 8px 11px; border: 1px solid #2a3850; border-radius: 18px; background: #141f32; color: #aebbd0; cursor: pointer; font-size: 11px; }
 
 .tutor-view { display: flex; flex: 1; flex-direction: column; min-height: 0; }
@@ -223,6 +236,10 @@ button { color: inherit; }
   .topbar { min-height: 66px; }
   .topbar h2 { font-size: 17px; }
   .profile-chip { max-width: 160px; padding: 7px 8px; font-size: 10px; }
+  .header-actions { gap: 5px; }
+  .account-chip { max-width: 68px; }
+  .sign-out-button { padding: 7px 6px; font-size: 10px; }
+  .profile-chip { max-width: 112px; }
   .messages { padding: 20px 0; }
   .welcome-card { min-height: 35vh; }
   .message-bubble { max-width: 94%; padding: 11px 12px; font-size: 14px; }

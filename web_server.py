@@ -6,6 +6,9 @@ import time
 from typing import Any
 
 from flask import Flask, jsonify, request, send_from_directory
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request as GoogleRequest
+from google.oauth2 import id_token
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -32,6 +35,18 @@ _rate_lock = threading.Lock()
 _request_times: dict[str, deque[float]] = {}
 
 
+class GoogleAuthConfigurationError(Exception):
+    """Google sign-in is missing its server-side client ID."""
+
+
+class InvalidGoogleCredential(Exception):
+    """The submitted Google ID token is invalid or expired."""
+
+
+class GoogleAuthUnavailable(Exception):
+    """Google's token verification service could not be reached."""
+
+
 def _allowed_origins() -> set[str]:
     configured = os.getenv(
         "ALLOWED_ORIGINS",
@@ -50,6 +65,43 @@ def _origin_is_allowed(origin: str | None) -> bool:
         or origin == request.host_url.rstrip("/")
         or origin in _allowed_origins()
     )
+
+
+def _verify_google_credential(credential: Any) -> dict[str, str]:
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    if not client_id:
+        raise GoogleAuthConfigurationError
+    if not isinstance(credential, str) or not credential or len(credential) > 8192:
+        raise InvalidGoogleCredential
+    try:
+        claims = id_token.verify_oauth2_token(credential, GoogleRequest(), client_id)
+    except GoogleAuthError as error:
+        raise GoogleAuthUnavailable from error
+    except ValueError as error:
+        raise InvalidGoogleCredential from error
+    subject = claims.get("sub") if isinstance(claims, dict) else None
+    email = claims.get("email") if isinstance(claims, dict) else None
+    if (
+        not isinstance(subject, str)
+        or not subject
+        or not isinstance(email, str)
+        or claims.get("email_verified") is not True
+    ):
+        raise InvalidGoogleCredential
+    name = claims.get("name")
+    return {
+        "id": subject,
+        "email": email,
+        "name": name if isinstance(name, str) and name.strip() else email,
+    }
+
+
+def _google_auth_error_response(error: Exception):
+    if isinstance(error, GoogleAuthConfigurationError):
+        return jsonify(error="Google sign-in is not configured on this service."), 503
+    if isinstance(error, GoogleAuthUnavailable):
+        return jsonify(error="Google could not verify sign-in right now. Please try again."), 503
+    return jsonify(error="Google sign-in could not be verified. Please sign in again."), 401
 
 
 def _is_rate_limited(client_ip: str) -> bool:
@@ -119,7 +171,7 @@ def add_api_headers(response):
         if origin and _origin_is_allowed(origin):
             response.headers["Access-Control-Allow-Origin"] = origin
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-            response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
             response.headers.add("Vary", "Origin")
     return response
 
@@ -146,10 +198,37 @@ def api_status():
     return jsonify(ready=bool(os.getenv("OPENROUTER_API_KEY", "").strip()))
 
 
+@app.get("/api/auth/config")
+def api_auth_config():
+    return jsonify(google_client_id=os.getenv("GOOGLE_CLIENT_ID", "").strip())
+
+
+@app.post("/api/auth/verify")
+def api_auth_verify():
+    if not request.is_json:
+        return jsonify(error="Request must use application/json."), 400
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="Request body must be a JSON object."), 400
+    try:
+        user = _verify_google_credential(payload.get("credential"))
+    except (GoogleAuthConfigurationError, GoogleAuthUnavailable, InvalidGoogleCredential) as error:
+        return _google_auth_error_response(error)
+    return jsonify(user=user)
+
+
 @app.route("/api/chat", methods=["POST", "OPTIONS"])
 def api_chat():
     if request.method == "OPTIONS":
         return "", 204
+    authorization = request.headers.get("Authorization", "")
+    scheme, separator, credential = authorization.partition(" ")
+    if scheme.casefold() != "bearer" or not separator:
+        return jsonify(error="Sign in with Google before sending a question."), 401
+    try:
+        _verify_google_credential(credential)
+    except (GoogleAuthConfigurationError, GoogleAuthUnavailable, InvalidGoogleCredential) as error:
+        return _google_auth_error_response(error)
     if not os.getenv("OPENROUTER_API_KEY", "").strip():
         return jsonify(error="The shared AI service is not configured yet."), 503
     if not request.is_json:

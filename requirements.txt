@@ -4,4 +4,5 @@ sympy>=1.13,<2
 Markdown>=3.6,<4
 Pygments>=2.18,<3
 Flask>=3.0,<4
+google-auth[requests]>=2.40,<3
 gunicorn>=23,<24

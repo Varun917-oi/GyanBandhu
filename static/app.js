@@ -1,8 +1,15 @@
 const API_BASE_URL = (window.GYANBANDHU_API_BASE_URL || window.location.origin).replace(/\/+$/, "");
 const API_URL = `${API_BASE_URL}/api/chat`;
 const STATUS_URL = `${API_BASE_URL}/api/status`;
+const AUTH_CONFIG_URL = `${API_BASE_URL}/api/auth/config`;
+const AUTH_VERIFY_URL = `${API_BASE_URL}/api/auth/verify`;
 const CONVERSATIONS_KEY = "gyanbandhu.conversations.v1";
+const GOOGLE_TOKEN_KEY = "gyanbandhu.google.id_token";
 
+const loginScreen = document.querySelector("#loginScreen");
+const loginMessage = document.querySelector("#loginMessage");
+const googleSignInButton = document.querySelector("#googleSignInButton");
+const appShell = document.querySelector("#appShell");
 const conversationList = document.querySelector("#conversationList");
 const conversationSearch = document.querySelector("#conversationSearch");
 const messages = document.querySelector("#messages");
@@ -19,8 +26,11 @@ const settingsNav = document.querySelector("#settingsNav");
 const connectionStatus = document.querySelector("#connectionStatus");
 const keyStatus = document.querySelector("#keyStatus");
 const railNote = document.querySelector(".rail-note");
+const signedInUser = document.querySelector("#signedInUser");
+const signOutButton = document.querySelector("#signOutButton");
 
 let activeConversation = null;
+let activeUser = null;
 let conversations = [];
 let storageAvailable = true;
 
@@ -70,8 +80,12 @@ function appendSafeMarkdown(parent, html) {
   parsed.body.childNodes.forEach((child) => copyNode(child, parent));
 }
 
-function loadConversations() {
-  const stored = localStorage.getItem(CONVERSATIONS_KEY);
+function conversationStorageKey(userId) {
+  return `${CONVERSATIONS_KEY}.${encodeURIComponent(userId)}`;
+}
+
+function loadConversations(userId) {
+  const stored = localStorage.getItem(conversationStorageKey(userId));
   if (!stored) return [];
   const parsed = JSON.parse(stored);
   if (!Array.isArray(parsed) || parsed.some((item) =>
@@ -84,9 +98,9 @@ function loadConversations() {
 }
 
 function saveConversations() {
-  if (!storageAvailable) return false;
+  if (!storageAvailable || !activeUser) return false;
   try {
-    localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(conversations));
+    localStorage.setItem(conversationStorageKey(activeUser.id), JSON.stringify(conversations));
     return true;
   } catch (error) {
     storageAvailable = false;
@@ -247,6 +261,7 @@ function openConversation(conversationId) {
 }
 
 function createConversation() {
+  if (!activeUser) return;
   const now = new Date().toISOString();
   const conversation = {
     id: crypto.randomUUID(),
@@ -307,7 +322,10 @@ async function requestAnswer(conversation, historyOverride = null, promptOverrid
   const history = (historyOverride || recentMessages.slice(0, -1)).slice(-24);
   const response = await fetch(API_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${sessionStorage.getItem(GOOGLE_TOKEN_KEY) || ""}`,
+    },
     body: JSON.stringify({
       prompt: promptOverride || latestMessage.content,
       history,
@@ -316,7 +334,9 @@ async function requestAnswer(conversation, historyOverride = null, promptOverrid
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.error || `AI service request failed (HTTP ${response.status}).`);
+    const error = new Error(payload.error || `AI service request failed (HTTP ${response.status}).`);
+    error.status = response.status;
+    throw error;
   }
   if (typeof payload.answer !== "string" || !payload.answer.trim()) {
     throw new Error("AI service returned an empty or invalid response.");
@@ -348,10 +368,14 @@ async function sendPrompt(prompt, options = {}) {
     renderConversations();
   } catch (error) {
     pending.remove();
-    appendMessage("assistant", `I couldn't complete that request. ${error.message}`, true);
+    if (error.status === 401) {
+      signOut("Your Google sign-in expired. Please sign in again.");
+    } else {
+      appendMessage("assistant", `I couldn't complete that request. ${error.message}`, true);
+    }
   } finally {
     sendButton.disabled = false;
-    promptInput.focus();
+    if (activeUser) promptInput.focus();
   }
 }
 
@@ -388,6 +412,7 @@ promptInput.addEventListener("keydown", (event) => {
 
 conversationSearch.addEventListener("input", renderConversations);
 document.querySelector("#newConversation").addEventListener("click", createConversation);
+signOutButton.addEventListener("click", () => signOut("You have signed out."));
 tutorNav.addEventListener("click", () => showView("tutor"));
 settingsNav.addEventListener("click", () => showView("settings"));
 document.querySelector("#openSettings").addEventListener("click", () => showView("settings"));
@@ -410,22 +435,147 @@ async function refreshConnection() {
   }
 }
 
-function start() {
+function setLoginMessage(message, isError = false) {
+  loginMessage.textContent = message;
+  loginMessage.classList.toggle("error", isError);
+}
+
+function loadGoogleIdentity() {
+  return new Promise((resolve, reject) => {
+    if (window.google?.accounts?.id) {
+      resolve();
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("Google sign-in could not be loaded."));
+    document.head.append(script);
+  });
+}
+
+async function verifyGoogleCredential(credential) {
+  const response = await fetch(AUTH_VERIFY_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ credential }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(payload.error || `Google sign-in failed (HTTP ${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
+  if (!payload.user || typeof payload.user.id !== "string" ||
+      typeof payload.user.email !== "string" || typeof payload.user.name !== "string") {
+    throw new Error("Google sign-in returned an invalid user profile.");
+  }
+  return payload.user;
+}
+
+function activateUser(user, credential) {
   try {
-    conversations = loadConversations();
+    sessionStorage.setItem(GOOGLE_TOKEN_KEY, credential);
+  } catch (error) {
+    setLoginMessage(`Your browser could not keep this sign-in for the current tab. ${error.message}`, true);
+    return;
+  }
+  activeUser = user;
+  signedInUser.textContent = user.name;
+  signedInUser.title = user.email;
+  loginScreen.hidden = true;
+  appShell.hidden = false;
+  storageAvailable = true;
+  try {
+    conversations = loadConversations(user.id);
   } catch (error) {
     storageAvailable = false;
     railNote.textContent = `Saved history could not be loaded. New chats will stay in memory only. ${error.message}`;
+    conversations = [];
   }
-  setConnection(false);
+  conversations.sort((left, right) => right.updated.localeCompare(left.updated));
   if (conversations.length) {
-    conversations.sort((left, right) => right.updated.localeCompare(left.updated));
     renderConversations();
     openConversation(conversations[0].id);
   } else {
     createConversation();
   }
   refreshConnection();
+}
+
+async function handleGoogleCredential(response) {
+  if (typeof response?.credential !== "string" || !response.credential) {
+    setLoginMessage("Google did not return a sign-in credential. Please try again.", true);
+    return;
+  }
+  setLoginMessage("Verifying your Google account…");
+  try {
+    const user = await verifyGoogleCredential(response.credential);
+    activateUser(user, response.credential);
+  } catch (error) {
+    setLoginMessage(error.message, true);
+  }
+}
+
+async function initializeGoogleSignIn() {
+  try {
+    const configResponse = await fetch(AUTH_CONFIG_URL);
+    const config = await configResponse.json().catch(() => ({}));
+    if (!configResponse.ok) {
+      throw new Error(config.error || `Google sign-in configuration failed (HTTP ${configResponse.status}).`);
+    }
+    if (typeof config.google_client_id !== "string" || !config.google_client_id.trim()) {
+      throw new Error("Google sign-in is not configured on the AI service yet.");
+    }
+    await loadGoogleIdentity();
+    window.google.accounts.id.initialize({
+      client_id: config.google_client_id,
+      callback: handleGoogleCredential,
+      auto_select: false,
+      cancel_on_tap_outside: false,
+    });
+    window.google.accounts.id.renderButton(googleSignInButton, {
+      theme: "outline",
+      size: "large",
+      shape: "pill",
+      text: "continue_with",
+      width: Math.min(320, Math.floor(googleSignInButton.clientWidth)),
+    });
+    const credential = sessionStorage.getItem(GOOGLE_TOKEN_KEY);
+    if (!credential) {
+      setLoginMessage("Your conversations are saved separately for each Google account.");
+      return;
+    }
+    setLoginMessage("Restoring your sign-in…");
+    try {
+      const user = await verifyGoogleCredential(credential);
+      activateUser(user, credential);
+    } catch (error) {
+      if (error.status === 401) sessionStorage.removeItem(GOOGLE_TOKEN_KEY);
+      setLoginMessage(`${error.message} Please sign in with Google.`, true);
+    }
+  } catch (error) {
+    setLoginMessage(error.message, true);
+  }
+}
+
+function signOut(message) {
+  sessionStorage.removeItem(GOOGLE_TOKEN_KEY);
+  if (window.google?.accounts?.id) window.google.accounts.id.disableAutoSelect();
+  activeUser = null;
+  activeConversation = null;
+  conversations = [];
+  signedInUser.textContent = "";
+  signedInUser.removeAttribute("title");
+  appShell.hidden = true;
+  loginScreen.hidden = false;
+  setLoginMessage(message);
+}
+
+function start() {
+  setConnection(false);
+  initializeGoogleSignIn();
 }
 
 start();

@@ -12,5 +12,7 @@ services:
         sync: false
       - key: OPENROUTER_MODEL
         value: openai/gpt-4o-mini
+      - key: GOOGLE_CLIENT_ID
+        sync: false
       - key: ALLOWED_ORIGINS
         value: https://varun917-oi.github.io,http://127.0.0.1:8000,http://localhost:8000

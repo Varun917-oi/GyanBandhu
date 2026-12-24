@@ -38,6 +38,8 @@ The static interface is published from the repository root with GitHub Pages at 
 
 The shared provider key is used for all browser visitors, so requests consume your OpenRouter account quota and may incur charges. Configure a spending limit with OpenRouter. The API also limits each client IP to 8 requests per minute and caps prompt/history sizes; these limits reduce abuse but do not replace a provider-side spending cap. GitHub Pages search indexing can take time and is not guaranteed.
 
+The browser app requires Google sign-in. Create a Google OAuth client ID for a Web application and allow `https://varun917-oi.github.io` as an authorized JavaScript origin (add your local development origin when needed). Set that client ID as the Render `GOOGLE_CLIENT_ID` environment variable. The Flask API verifies Google ID tokens before accepting chat requests. Conversation history is stored in browser local storage under the verified Google account ID, so accounts on one browser stay separate; history does not sync to other devices. Existing unsigned browser history is not automatically assigned to an account.
+
 ## Configure AI
 In the desktop app, open **Settings**, paste an OpenRouter API key, choose a model ID, and select **Save settings**. The key is masked and protected with Windows DPAPI for the current user. For the browser app, set `OPENROUTER_API_KEY` privately in the Render service environment. `OPENROUTER_MODEL` optionally selects the shared model and defaults to `openai/gpt-4o-mini`. `.env.example` documents these names; the app does not load `.env` files.
 

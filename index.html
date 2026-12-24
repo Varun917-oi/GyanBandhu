@@ -14,7 +14,17 @@
   <script src="./static/app.js" defer></script>
 </head>
 <body>
-  <div class="shell">
+  <section id="loginScreen" class="login-screen" aria-labelledby="loginTitle">
+    <div class="login-card">
+      <a class="brand" href="./" aria-label="GYANBANDHU home"><span>✦</span> GYANBANDHU</a>
+      <h1 id="loginTitle">Sign in to your study companion</h1>
+      <p class="login-copy">Use your Google account to keep your conversations separate on this device.</p>
+      <div id="googleSignInButton" class="google-sign-in-button"></div>
+      <p id="loginMessage" class="login-message" role="status">Loading Google sign-in…</p>
+    </div>
+  </section>
+
+  <div id="appShell" class="shell" hidden>
     <nav class="primary-nav" aria-label="Main navigation">
       <a class="brand" href="./" aria-label="GYANBANDHU home"><span>✦</span> GYANBANDHU</a>
       <p class="tagline">YOUR VOICE. OUR WISDOM.</p>
@@ -45,9 +55,13 @@
           <p class="eyebrow">YOUR STUDY COMPANION</p>
           <h2 id="pageTitle">AI Tutor</h2>
         </div>
-        <button class="profile-chip" id="openSettings" type="button" title="Check the shared AI service">
-          <span class="status-dot"></span><span id="keyStatus">Checking AI service</span>
-        </button>
+        <div class="header-actions">
+          <span id="signedInUser" class="account-chip"></span>
+          <button id="signOutButton" class="sign-out-button" type="button">Sign out</button>
+          <button class="profile-chip" id="openSettings" type="button" title="Check the shared AI service">
+            <span class="status-dot"></span><span id="keyStatus">Checking AI service</span>
+          </button>
+        </div>
       </header>
 
       <section id="tutorView" class="tutor-view" aria-label="AI tutor chat">
